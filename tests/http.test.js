@@ -55,7 +55,7 @@ test("alur penuh lewat HTTP: checkout, bukti, verifikasi, terkirim, tracking", a
 
   const form = new FormData();
   form.append("trackingToken", trackingToken);
-  form.append("proof", new Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2])], { type: "image/png" }), "bukti.png");
+  form.append("proof", new Blob([new Uint8Array(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=","base64"))], { type: "image/png" }), "bukti.png");
   const proofRes = await handleRequest(req("/api/proof", { method: "POST", body: form }), store);
   assert.equal(proofRes.status, 200);
   assert.equal((await proofRes.json()).order.state, "awaiting_verification");
@@ -111,7 +111,7 @@ test("gacha HTTP memasang cookie device dan klaim kedua ditolak", async () => {
 });
 
 test("staging reset dan jalan pintas waktu terlindung sesi admin", async () => {
-  const store = fresh();
+  const store = fresh(); store.stagingEnabled = true;
   const anonReset = await handleRequest(req("/api/admin/staging/reset", { method: "POST" }), store);
   assert.equal(anonReset.status, 401);
   const anonTime = await handleRequest(jsonReq("/api/admin/staging/time", { advanceMs: 1000 }), store);

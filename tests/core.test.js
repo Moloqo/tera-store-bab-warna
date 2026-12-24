@@ -6,13 +6,14 @@ function freshStore(opts = {}) {
   return new Store(mapKv(), { adminPassword: "demo-admin-tera", ...opts });
 }
 
-const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+const PNG = new Uint8Array(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=","base64"));
 
 async function paidOrder(store, username = "PembeliDemo") {
   const { order, trackingToken } = await store.checkout({
     items: [{ id: "a1", qty: 1 }], username, voucherCodes: [],
   });
   await store.uploadProof(trackingToken, { bytes: PNG, contentType: "image/png" });
+  store.markProofReviewed(store.orderById(order.id).proofId);
   return { order, trackingToken };
 }
 
@@ -50,7 +51,7 @@ test("cart basi divalidasi ulang: stok kurang dan stok habis ditolak", async () 
   );
   await assert.rejects(
     store.checkout({ items: [{ id: "c3", qty: 3 }], username: "PembeliDemo", voucherCodes: [] }),
-    /tinggal 2/
+    /tidak cukup/
   );
 });
 
@@ -213,9 +214,9 @@ test("gacha 7C dua arah: username sama device beda ditolak, username beda device
 });
 
 test("gacha tier server 80/15/5 dan voucher terikat username", async () => {
-  const kecil = freshStore({ rng: () => 0.79 }).claimGacha({ username: "A", deviceId: "d1" });
-  const sedang = freshStore({ rng: () => 0.8 }).claimGacha({ username: "A", deviceId: "d1" });
-  const besar = freshStore({ rng: () => 0.99 }).claimGacha({ username: "A", deviceId: "d1" });
+  const kecil = freshStore({ rng: () => 0.79 }).claimGacha({ username: "PembeliDemo", deviceId: "d1" });
+  const sedang = freshStore({ rng: () => 0.8 }).claimGacha({ username: "PembeliDemo", deviceId: "d1" });
+  const besar = freshStore({ rng: () => 0.99 }).claimGacha({ username: "PembeliDemo", deviceId: "d1" });
   assert.equal(kecil.tier, "kecil");
   assert.equal(sedang.tier, "sedang");
   assert.equal(besar.tier, "besar");
