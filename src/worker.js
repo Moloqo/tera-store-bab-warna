@@ -28,9 +28,9 @@ export class TeraStoreDO {
         sql.exec("DELETE FROM kv WHERE k = ?", key);
       },
       transaction(fn) {
-        sql.exec("BEGIN IMMEDIATE");
-        try { const out = fn(); sql.exec("COMMIT"); return out; }
-        catch (err) { try { sql.exec("ROLLBACK"); } catch {} throw err; }
+        // Runtime Durable Object menolak BEGIN IMMEDIATE eksplisit,
+        // terbukti live 25 Des 2026 checkout dan login 500.
+        return state.storage.transactionSync(fn);
       },
       list(prefix) {
         return sql
