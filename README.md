@@ -158,8 +158,9 @@ avatar Roblox asli, aset item asli, dan data asli tuan.
 - Checkout API wajib idempotency key. Record-nya hanya menyimpan hash
   payload, kedaluwarsa 24 jam, dan replay dengan isi pesanan berbeda
   ditolak. Token tracking selalu acak independen dan hanya hash-nya
-  yang disimpan, replay menerbitkan token baru dan mencabut token lama.
-- Gacha dibatasi juga per jaringan, maksimal 2 klaim per jaringan per
+  yang disimpan. Sejak ronde 4 token hanya diterbitkan sekali dan
+  replay hanya mengembalikan status pesanan tanpa kredensial baru.
+- Gacha dibatasi juga per jaringan, maksimal 1 klaim per jaringan per
   hari demo, selain batas username dan device. Batas jujurnya tetap:
   tanpa login pembeli, jaringan dan device baru plus username alt masih
   bisa klaim. Ini bukan anti-farming penuh dan kepemilikan username
@@ -168,11 +169,12 @@ avatar Roblox asli, aset item asli, dan data asli tuan.
   di semua jalur, termasuk server lokal. Identitas rate limit hanya
   dipercaya bila runtime membuktikan request lewat Cloudflare, header
   cf-connecting-ip kiriman langsung tidak dipercaya dan embernya per
-  subnet. Di luar Cloudflare semua pengunjung berbagi satu ember lokal.
+  subnet. Sejak ronde 4 ember dipisah per aksi dan aksi pembeli
+  memakai sidik user-agent pendek untuk keadilan ember bersama.
 - Cookie admin SameSite Strict dan Secure di https serta host bukan
   lokal, login dan aksi admin wajib token CSRF, sesi tidak menyimpan
-  hash password. Rotasi password wajib menaikkan ADMIN_PASSWORD_VERSION
-  atau mencabut semua sesi dari halaman admin sebelum password diganti.
+  password. Sejak ronde 4 rotasi password otomatis menggugurkan sesi
+  lama lewat versi sesi turunan PBKDF2.
 - Daftar pesanan admin tersaring tanpa hash sensitif, semua JSON API
   no-store, dan token tracking dikirim lewat body atau header, bukan
   query alamat.
@@ -199,11 +201,12 @@ avatar Roblox asli, aset item asli, dan data asli tuan.
   operasional sama-sama bisa diubah, patch tier, flash sale, kode
   voucher, dan jam operasional terbukti dari data fresh di tes.
 - Token tracking acak independen entropi tinggi, hanya hash disimpan.
-  Replay idempotency menerbitkan token baru dan mencabut token lama,
-  kunci yang sama sesudah TTL tidak menimpa tracking pesanan lama.
+  Sejak ronde 4 replay idempotency tidak menerbitkan token baru dan
+  tidak mencabut token sah, kunci yang sama sesudah TTL tidak menimpa
+  tracking pesanan lama.
 - Guard staging berdasarkan environment eksplisit dan penanda asal
   seed dari server, bukan label demo di settings atau order.
-- Gacha dibatasi 2 klaim per subnet jaringan per hari demo selain
+- Gacha dibatasi 1 klaim per subnet jaringan per hari demo selain
   username dan device. Batas jujurnya tetap: rotasi jaringan, cookie
   device baru, dan username alt masih bisa klaim tanpa login pembeli.
   Ini bukan anti-farming penuh dan kepemilikan username Roblox tidak
@@ -217,3 +220,52 @@ avatar Roblox asli, aset item asli, dan data asli tuan.
   untuk status yang sah, hero katalog kosong tidak mati, hitungan
   cart basi konsisten, timer memakai jam server, dan mode gelap
   mengikuti preferensi perangkat tanpa mengubah bab warna.
+
+## Catatan fix audit ulang ronde 4
+
+- Patch settings parsial dari seed fresh terbukti terpisah untuk tier,
+  nilai voucher, kode voucher, verificationMinutes, minimum belanja,
+  dan flash sale. Jam operasional punya nilai bawaan nyata di seed,
+  kunci patch bernilai kosong tidak menghapus nilai bawaan.
+- Token tracking hanya diterbitkan sekali pada checkout pertama.
+  Replay idempotency mengembalikan status pesanan yang sama tanpa
+  kredensial baru dan tanpa mencabut token pembeli sah, jadi kunci dan
+  isi pesanan yang diketahui orang lain tidak bisa dipakai mengambil
+  alih tracking.
+- Guard staging memeriksa isi data saat ini, bukan hanya asal seed.
+  Pesanan harus lahir di staging-demo dan bukti, voucher, serta klaim
+  gacha harus demo. Reset butuh konfirmasi destruktif eksplisit dari
+  halaman admin dan API. ENVIRONMENT dan STAGING_DEMO tidak punya
+  nilai bawaan di wrangler.toml, keduanya diatur eksplisit hanya untuk
+  deploy staging demo.
+- Gacha dibatasi 1 klaim per subnet jaringan per hari demo selain
+  username dan device, cookie device ditandatangani server, dan rate
+  limit gacha diperketat. Batas jujurnya tetap: rotasi jaringan,
+  menghapus cookie untuk device baru, dan username alt masih bisa
+  klaim tanpa login pembeli. Ini bukan anti-farming penuh dan
+  kepemilikan username Roblox tidak dibuktikan.
+- Ember rate limit dipisah per aksi. Aksi pembeli memakai subnet plus
+  sidik user-agent pendek supaya pengguna sah yang berbagi subnet atau
+  ember luar Cloudflare tidak langsung saling menghabiskan kuota,
+  login admin tetap ember subnet murni. Sidik user-agent bisa
+  dipalsukan, ini keadilan ember bukan bukti identitas. Perilaku
+  request.cf yang diteruskan ke Durable Object belum terbukti di
+  runtime Cloudflare sungguhan karena belum deploy.
+- Versi sesi admin diturunkan dari password aktif dengan PBKDF2 dan
+  di-cache di memori Durable Object, jadi rotasi password otomatis
+  menggugurkan sesi lama tanpa version bump manual.
+  ADMIN_PASSWORD_VERSION eksplisit tetap bisa memaksa semua sesi gugur.
+- Parser multipart hanya menerima delimiter di awal baris yang diikuti
+  CRLF atau penutup, nama bagian persis, tanpa bagian ganda atau
+  asing, dan isi file tetap view dari buffer berbatas. Bukti yang
+  tergantikan dan bukti yatim dibersihkan. Struktur PNG diurai per
+  chunk dengan CRC, JPEG per marker sampai scan, WebP per chunk RIFF.
+  Decode piksel penuh tidak tersedia di runtime Worker ini, jadi bukti
+  tetap disajikan ke admin dengan nosniff dan CSP sandbox.
+- Halaman toko dan admin: saveCart aman bila penyimpanan perangkat
+  penuh atau ditolak, aksi admin terkunci selama permintaan berjalan,
+  waktu flash sale dibaca dan ditampilkan dalam zona waktu perangkat
+  admin, pratinjau voucher hanya ringkasan sisi pembeli tanpa membuka
+  status kode ke oracle, target sentuh minimal 44px, kata panjang
+  tidak meluber, file picker memvalidasi tipe dan ukuran sebelum
+  kirim, dan label status admin bahasa manusia sentence case.

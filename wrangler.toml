@@ -8,10 +8,12 @@ compatibility_date = "2026-12-01"
 # wrangler secret put ADMIN_PASSWORD
 # Tidak ada nilai bawaan password di mana pun.
 [vars]
-ENVIRONMENT = "staging-demo"
+# ENVIRONMENT sengaja tidak punya nilai bawaan di file ini. Untuk
+# staging demo saja, atur ENVIRONMENT=staging-demo dan STAGING_DEMO=1
+# secara eksplisit saat deploy staging. Tanpa keduanya endpoint reset
+# dan geser waktu mati, jadi konfigurasi produksi tidak mewarisi
+# environment staging.
 # ADMIN_PASSWORD sengaja tidak ditulis di sini, pasang sebagai secret.
-# STAGING_DEMO sengaja tidak diatur, endpoint reset dan geser waktu mati
-# sampai diatur eksplisit untuk staging demo.
 
 [[durable_objects.bindings]]
 name = "TERA_STORE"
