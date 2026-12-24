@@ -66,19 +66,20 @@ Halaman, URL bersih tanpa tanda pagar:
 API pembeli:
 
 - GET /api/catalog
-- POST /api/checkout, body items, username, voucherCodes
+- POST /api/checkout, body items, username, voucherCodes, idempotencyKey wajib
 - POST /api/proof, form trackingToken dan file proof
-- GET /api/tracking?token=...
+- POST /api/tracking, body token atau header x-tracking-token
 - POST /api/gacha, body username, cookie device dipasang server
 
-API admin, wajib sesi login:
+API admin, wajib sesi login dan token CSRF untuk aksi ubah data:
 
 - POST /api/admin/login dan /api/admin/logout
 - GET /api/admin/orders
 - POST /api/admin/orders/:id/verify, body checklist tiga cocok
 - POST /api/admin/orders/:id/deliver, FIFO terverifikasi tertua dulu
 - POST /api/admin/orders/:id/cancel
-- POST /api/admin/orders/:id/refund dan /refunded
+- POST /api/admin/orders/:id/refund, /refunded, dan /refund-cancel
+- POST /api/admin/orders/:id/proof-reviewed dan /proof-reject
 - GET /api/admin/proof/:id, bukti privat khusus admin
 - POST /api/admin/settings, angka demo yang bisa diubah
 - POST /api/admin/items/:id, ubah item demo
@@ -143,3 +144,38 @@ avatar Roblox asli, aset item asli, dan data asli tuan.
 - Katalog publik tidak menampilkan item nonaktif atau stok persis.
 - Flash sale server-side tersedia lewat pengaturan admin, harga sale
   hanya berlaku di antara waktu mulai dan selesai yang diatur.
+
+## Catatan fix audit ulang ronde 2
+
+- Batas verifikasi dikunci sejak upload bukti pertama. Upload ulang,
+  termasuk sesudah bukti ditolak admin, tidak memperpanjang batas total
+  itu. Reviewed hanya dari tombol eksplisit admin, membuka file bukti
+  tidak lagi mengunci bukti. Admin bisa menolak bukti dan pembeli bisa
+  upload ulang dalam batas total yang sama.
+- Checkout API wajib idempotency key. Record-nya hanya menyimpan hash
+  payload dan hash token tracking, kedaluwarsa 24 jam, dan replay dengan
+  isi pesanan berbeda ditolak. Token tracking diturunkan dari kunci
+  idempotency, jadi jaga kunci itu seperti tokennya.
+- Gacha dibatasi juga per jaringan, maksimal 3 klaim per jaringan per
+  hari demo, selain batas username dan device. Batas jujurnya tetap:
+  tanpa login pembeli, jaringan dan device baru plus username alt masih
+  bisa klaim. Ini bukan anti-farming penuh dan kepemilikan username
+  Roblox tidak dibuktikan.
+- Body JSON dan bukti dibaca streaming dengan batas ukuran di semua
+  jalur, termasuk server lokal. Identitas rate limit hanya dari header
+  cf-connecting-ip yang dipasang Cloudflare, header kiriman pengunjung
+  tidak dipercaya. Di luar Cloudflare semua pengunjung berbagi satu
+  ember rate limit lokal.
+- Cookie admin SameSite Strict dan Secure di https, aksi admin wajib
+  token CSRF, dan sesi gugur bila password admin berubah.
+- Daftar pesanan admin tersaring tanpa hash sensitif, semua JSON API
+  no-store, dan token tracking dikirim lewat body atau header, bukan
+  query alamat.
+- Mengganti kode, nilai, atau minimum voucher demo mencabut kode lama.
+  Tier hadiah gacha dan kode voucher bisa diedit dari halaman admin.
+- Total nominal yang sama dikarantina 24 jam sesudah pesanan berakhir,
+  supaya transfer lama tidak tertukar pesanan baru.
+- Tulis kritis berjalan dalam satu transaksi, rollback penuh bila gagal
+  di tengah. Endpoint staging menolak jalan bila data bukan demo.
+- Transisi tolak bukti dan batalkan pengajuan refund tersedia bertahap
+  sesuai aturan 6A, riwayatnya tercatat.
