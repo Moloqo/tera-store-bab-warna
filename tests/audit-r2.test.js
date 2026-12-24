@@ -5,12 +5,14 @@ import { handleRequest } from "../src/app.js";
 import { storePage, adminPage } from "../src/pages.js";
 
 const PNG = new Uint8Array(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=", "base64"));
-const fresh = (opts = {}) => new Store(mapKv(), { adminPassword: "kata-sandi-tes", ...opts });
+const fresh = (opts = {}) => new Store(mapKv(), { adminPassword: "kata-sandi-tes", stagingEnabled: true, environment: "staging-demo", ...opts });
 const req = (path, opts = {}) => new Request("http://staging.demo" + path, opts);
 const jsonReq = (path, body, headers = {}) => req(path, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
 async function login(store, base = "http://staging.demo") {
+  const page = await handleRequest(new Request(base + "/admin"), store);
+  const loginCookie = page.headers.getSetCookie()[0].split(";")[0];
   const res = await handleRequest(new Request(base + "/api/admin/login", {
-    method: "POST", headers: { "content-type": "application/json" },
+    method: "POST", headers: { "content-type": "application/json", cookie: loginCookie, "x-csrf-token": loginCookie.split("=")[1] },
     body: JSON.stringify({ password: "kata-sandi-tes" }),
   }), store);
   const all = res.headers.getSetCookie ? res.headers.getSetCookie() : [res.headers.get("set-cookie")];
@@ -54,7 +56,7 @@ test("r2-2: idempotency hash token, payload beda ditolak, expiry, key wajib di A
   assert.ok(!dump.includes(a.trackingToken), "token plaintext tidak tersimpan");
   const b = await store.checkout(body);
   assert.equal(b.order.id, a.order.id);
-  assert.equal(b.trackingToken, a.trackingToken);
+  assert.notEqual(b.trackingToken, a.trackingToken); // replay menerbitkan token acak baru, token lama dicabut
   await assert.rejects(store.checkout({ ...body, items: [{ id: "a2", qty: 1 }] }), /berbeda/);
   const noKey = await handleRequest(jsonReq("/api/checkout", { items: [{ id: "a1", qty: 1 }], username: "PembeliDemo" }), store);
   assert.equal(noKey.status, 400);
@@ -65,7 +67,7 @@ test("r2-2: idempotency hash token, payload beda ditolak, expiry, key wajib di A
 
 test("r2-3: gacha batas jaringan harian, voucher terikat username", () => {
   const store = fresh({ rng: () => 0.5 });
-  for (let i = 0; i < 3; i++) store.claimGacha({ username: "Pemain" + i + "Demo", deviceId: "dev-" + i, networkId: "net-sama" });
+  for (let i = 0; i < 2; i++) store.claimGacha({ username: "Pemain" + i + "Demo", deviceId: "dev-" + i, networkId: "net-sama" });
   assert.throws(
     () => store.claimGacha({ username: "PemainLain", deviceId: "dev-baru", networkId: "net-sama" }),
     /batas harian/
@@ -96,7 +98,7 @@ test("r2-4: body proof chunked dibatasi, header palsu tidak jadi identitas", asy
 
 test("r2-5: cookie Secure di https, CSRF wajib, sesi gugur saat password ganti", async () => {
   const kv = mapKv();
-  const store = new Store(kv, { adminPassword: "kata-sandi-tes" });
+  const store = new Store(kv, { adminPassword: "kata-sandi-tes", stagingEnabled: true, environment: "staging-demo" });
   const { cookie, csrf, raw } = await login(store, "https://staging.demo");
   assert.match(raw, /tera_admin=[^;]+; Path=\/; HttpOnly; SameSite=Strict; Secure/);
   assert.match(raw, /tera_csrf=/);
@@ -104,7 +106,7 @@ test("r2-5: cookie Secure di https, CSRF wajib, sesi gugur saat password ganti",
   assert.equal(noCsrf.status, 403);
   const withCsrf = await handleRequest(jsonReq("/api/admin/settings", { voucherDemoAmount: 6000 }, { cookie, "x-csrf-token": csrf }), store);
   assert.equal(withCsrf.status, 200);
-  const rotated = new Store(kv, { adminPassword: "kata-sandi-baru" });
+  const rotated = new Store(kv, { adminPassword: "kata-sandi-baru", passwordVersion: "2", stagingEnabled: true, environment: "staging-demo" });
   const token = Object.fromEntries(cookie.split("; ").map((kv2) => kv2.split("="))).tera_admin;
   assert.equal(await rotated.adminSession(token), false);
 });
@@ -188,6 +190,6 @@ test("r2-10: transaksi rollback, karantina nominal, refund batal, guard staging"
   assert.equal(store.cancelRefund(b.order.id).state, "verified_queued");
   // Guard staging menolak data bukan demo.
   store.put("order:asli", { id: "asli", demo: false, state: "delivered", items: [], history: [] });
-  assert.throws(() => store.stagingReset(), /bukan demo/);
-  assert.throws(() => store.stagingAdvanceTime(1000), /bukan demo/);
+  assert.throws(() => store.stagingReset(), /bukan staging demo eksplisit/);
+  assert.throws(() => store.stagingAdvanceTime(1000), /bukan staging demo eksplisit/);
 });

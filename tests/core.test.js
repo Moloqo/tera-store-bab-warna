@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { Store, mapKv } from "../src/core.js";
 
 function freshStore(opts = {}) {
-  return new Store(mapKv(), { adminPassword: "demo-admin-tera", ...opts });
+  return new Store(mapKv(), { adminPassword: "demo-admin-tera", stagingEnabled: true, environment: "staging-demo", ...opts });
 }
 
 const PNG = new Uint8Array(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=","base64"));
@@ -63,12 +63,12 @@ test("voucher stack ditolak, voucher salah ditolak, satu voucher terkunci", asyn
   );
   await assert.rejects(
     store.checkout({ items: [{ id: "a1", qty: 1 }], username: "PembeliDemo", voucherCodes: ["NGAWUR"] }),
-    /tidak dikenal/
+    /tidak bisa dipakai/
   );
   await store.checkout({ items: [{ id: "a1", qty: 1 }], username: "PembeliDemo", voucherCodes: ["HEMATDEMO"] });
   await assert.rejects(
     store.checkout({ items: [{ id: "a2", qty: 1 }], username: "OrangLain", voucherCodes: ["HEMATDEMO"] }),
-    /terkunci/
+    /tidak bisa dipakai/
   );
 });
 
@@ -226,7 +226,7 @@ test("gacha tier server 80/15/5 dan voucher terikat username", async () => {
   const claim = store.claimGacha({ username: "PembeliDemo", deviceId: "device-1" });
   await assert.rejects(
     store.checkout({ items: [{ id: "a1", qty: 1 }], username: "OrangLain", voucherCodes: [claim.code] }),
-    /terikat username/
+    /tidak bisa dipakai/
   );
   const { order } = await store.checkout({
     items: [{ id: "a1", qty: 1 }], username: "pembelidemo", voucherCodes: [claim.code],

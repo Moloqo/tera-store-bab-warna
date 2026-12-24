@@ -4,7 +4,7 @@ import { Store, mapKv } from "../src/core.js";
 import { handleRequest } from "../src/app.js";
 
 function fresh() {
-  return new Store(mapKv(), { adminPassword: "demo-admin-tera", rng: () => 0.5 });
+  return new Store(mapKv(), { adminPassword: "demo-admin-tera", rng: () => 0.5, stagingEnabled: true, environment: "staging-demo" });
 }
 
 function req(path, opts = {}) {
@@ -20,7 +20,10 @@ function jsonReq(path, body, headers = {}) {
 }
 
 async function adminCookie(store) {
-  const res = await handleRequest(jsonReq("/api/admin/login", { password: "demo-admin-tera" }), store);
+  const page = await handleRequest(req("/admin"), store);
+  const loginCookie = page.headers.getSetCookie()[0].split(";")[0];
+  const loginCsrf = loginCookie.split("=")[1];
+  const res = await handleRequest(jsonReq("/api/admin/login", { password: "demo-admin-tera" }, { cookie: loginCookie, "x-csrf-token": loginCsrf }), store);
   assert.equal(res.status, 200);
   const all = res.headers.getSetCookie ? res.headers.getSetCookie() : [res.headers.get("set-cookie")];
   return all.map((c) => c.split(";")[0]).join("; ");
@@ -122,7 +125,7 @@ test("gacha HTTP memasang cookie device dan klaim kedua ditolak", async () => {
 });
 
 test("staging reset dan jalan pintas waktu terlindung sesi admin", async () => {
-  const store = fresh(); store.stagingEnabled = true;
+  const store = fresh();
   const anonReset = await handleRequest(req("/api/admin/staging/reset", { method: "POST" }), store);
   assert.equal(anonReset.status, 401);
   const anonTime = await handleRequest(jsonReq("/api/admin/staging/time", { advanceMs: 1000 }), store);

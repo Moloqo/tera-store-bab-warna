@@ -5,11 +5,13 @@ import { handleRequest } from "../src/app.js";
 import { storePage, adminPage } from "../src/pages.js";
 
 const PNG = new Uint8Array(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=", "base64"));
-const fresh = (opts = {}) => new Store(mapKv(), { adminPassword: "kata-sandi-tes", ...opts });
+const fresh = (opts = {}) => new Store(mapKv(), { adminPassword: "kata-sandi-tes", stagingEnabled: true, environment: "staging-demo", ...opts });
 const req = (path, opts = {}) => new Request("http://staging.demo" + path, opts);
 const jsonReq = (path, body, headers = {}) => req(path, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
 async function cookie(store) {
-  const res = await handleRequest(jsonReq("/api/admin/login", { password: "kata-sandi-tes" }), store);
+  const page = await handleRequest(req("/admin"), store);
+  const loginCookie = page.headers.getSetCookie()[0].split(";")[0];
+  const res = await handleRequest(jsonReq("/api/admin/login", { password: "kata-sandi-tes" }, { cookie: loginCookie, "x-csrf-token": loginCookie.split("=")[1] }), store);
   const all = res.headers.getSetCookie ? res.headers.getSetCookie() : [res.headers.get("set-cookie")];
   return all.map((c) => c.split(";")[0]).join("; ");
 }
@@ -44,7 +46,7 @@ test("audit 3: tanpa password lingkungan, login fail-closed semua jalur", async 
 });
 
 test("audit 4: endpoint staging mati tanpa flag, hidup dengan flag", async () => {
-  const off = fresh();
+  const off = fresh({ stagingEnabled: false, environment: "" });
   const c1 = await cookie(off);
   assert.equal((await handleRequest(req("/api/admin/staging/reset", { method: "POST", headers: { cookie: c1, "x-csrf-token": csrfOf(c1) } }), off)).status, 404);
   const on = fresh({ stagingEnabled: true });
