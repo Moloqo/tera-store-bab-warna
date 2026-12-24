@@ -103,11 +103,12 @@ test("kedaluwarsa melepas stok, nominal unik, dan voucher; bukti telat tidak lun
     store.uploadProof(trackingToken, { bytes: PNG, contentType: "image/png" }),
     /Bukti telat tidak otomatis lunas/
   );
-  // Voucher dan nominal unik bisa dipakai lagi sesudah lepas.
+  // Voucher bisa dipakai lagi sesudah lepas, total sama masih karantina
+  // nominal sehingga nominal uniknya tidak sama dengan pesanan kedaluwarsa.
   const again = await store.checkout({
     items: [{ id: "c3", qty: 1 }], username: "PembeliDemo", voucherCodes: ["HEMATDEMO"],
   });
-  assert.equal(again.order.uniqueNominal, order.uniqueNominal);
+  assert.notEqual(again.order.total, 30000 - 5000 + order.uniqueNominal);
 });
 
 test("upload bukti bukan lunas, tipe file divalidasi, bukti kosong ditolak", async () => {

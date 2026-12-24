@@ -10,7 +10,11 @@ const req = (path, opts = {}) => new Request("http://staging.demo" + path, opts)
 const jsonReq = (path, body, headers = {}) => req(path, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
 async function cookie(store) {
   const res = await handleRequest(jsonReq("/api/admin/login", { password: "kata-sandi-tes" }), store);
-  return res.headers.get("set-cookie").split(";")[0];
+  const all = res.headers.getSetCookie ? res.headers.getSetCookie() : [res.headers.get("set-cookie")];
+  return all.map((c) => c.split(";")[0]).join("; ");
+}
+function csrfOf(cookieHeader) {
+  return Object.fromEntries(cookieHeader.split("; ").map((kv) => kv.split("="))).tera_csrf;
 }
 
 test("audit 1: username markup ditolak server, render escape", async () => {
@@ -42,10 +46,10 @@ test("audit 3: tanpa password lingkungan, login fail-closed semua jalur", async 
 test("audit 4: endpoint staging mati tanpa flag, hidup dengan flag", async () => {
   const off = fresh();
   const c1 = await cookie(off);
-  assert.equal((await handleRequest(req("/api/admin/staging/reset", { method: "POST", headers: { cookie: c1 } }), off)).status, 404);
+  assert.equal((await handleRequest(req("/api/admin/staging/reset", { method: "POST", headers: { cookie: c1, "x-csrf-token": csrfOf(c1) } }), off)).status, 404);
   const on = fresh({ stagingEnabled: true });
   const c2 = await cookie(on);
-  assert.equal((await handleRequest(jsonReq("/api/admin/staging/time", { advanceMs: 1000 }, { cookie: c2 }), on)).status, 200);
+  assert.equal((await handleRequest(jsonReq("/api/admin/staging/time", { advanceMs: 1000 }, { cookie: c2, "x-csrf-token": csrfOf(c2) }), on)).status, 200);
   assert.match(adminPage(true), /confirm\(/);
 });
 
@@ -59,7 +63,7 @@ test("audit 5: awaiting_verification kedaluwarsa melepas slot dan stok", async (
   assert.equal(store.orderById(order.id).state, "expired");
   assert.equal(store.item("c3").stock, 2);
   const again = await store.checkout({ items: [{ id: "c3", qty: 1 }], username: "PembeliDemo", voucherCodes: ["HEMATDEMO"] });
-  assert.equal(again.order.uniqueNominal, order.uniqueNominal);
+  assert.notEqual(again.order.total, order.total); // total sama masih karantina nominal
 });
 
 test("audit 6: bukti terkunci sesudah diperiksa, verifikasi terikat hash, header aman", async () => {
@@ -71,6 +75,7 @@ test("audit 6: bukti terkunci sesudah diperiksa, verifikasi terikat hash, header
   const res = await handleRequest(req("/api/admin/proof/" + proofId, { headers: { cookie: c } }), store);
   assert.equal(res.headers.get("x-content-type-options"), "nosniff");
   assert.match(res.headers.get("content-security-policy"), /sandbox/);
+  store.markProofReviewed(proofId); // reviewed eksplisit, bukan efek GET bukti
   await assert.rejects(store.uploadProof(trackingToken, { bytes: PNG, contentType: "image/png" }), /terkunci/);
   assert.throws(() => store.verifyOrder(order.id, { nominalCocok: true, transaksiMasuk: true, usernameCocok: true, proofHash: "hash-lain" }), /berubah/);
   // polyglot magic bytes saja ditolak

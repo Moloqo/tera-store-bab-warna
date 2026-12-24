@@ -22,7 +22,11 @@ function jsonReq(path, body, headers = {}) {
 async function adminCookie(store) {
   const res = await handleRequest(jsonReq("/api/admin/login", { password: "demo-admin-tera" }), store);
   assert.equal(res.status, 200);
-  return res.headers.get("set-cookie").split(";")[0];
+  const all = res.headers.getSetCookie ? res.headers.getSetCookie() : [res.headers.get("set-cookie")];
+  return all.map((c) => c.split(";")[0]).join("; ");
+}
+function csrf(cookie) {
+  return { cookie, "x-csrf-token": Object.fromEntries(cookie.split("; ").map((kv) => kv.split("="))).tera_csrf };
 }
 
 test("halaman toko Bab warna, URL bersih, tanpa pintu admin", async () => {
@@ -48,6 +52,7 @@ test("alur penuh lewat HTTP: checkout, bukti, verifikasi, terkirim, tracking", a
 
   const checkoutRes = await handleRequest(jsonReq("/api/checkout", {
     items: [{ id: "a1", qty: 1 }], username: "PembeliDemo", voucherCodes: ["HEMATDEMO"],
+    idempotencyKey: "kunci-http-tes-123456",
   }), store);
   assert.equal(checkoutRes.status, 201);
   const { order, trackingToken } = await checkoutRes.json();
@@ -66,7 +71,9 @@ test("alur penuh lewat HTTP: checkout, bukti, verifikasi, terkirim, tracking", a
 
   const cookie = await adminCookie(store);
   const orders = await (await handleRequest(req("/api/admin/orders", { headers: { cookie } }), store)).json();
-  const proofId = orders.orders[0].proofId;
+  assert.equal("proofId" in orders.orders[0], false);
+  assert.equal("trackingHash" in orders.orders[0], false);
+  const proofId = orders.orders[0].proofPath.split("/").pop();
   assert.ok(proofId.startsWith("prf_"));
   const proofAnon = await handleRequest(req("/api/admin/proof/" + proofId), store);
   assert.equal(proofAnon.status, 401);
@@ -74,20 +81,24 @@ test("alur penuh lewat HTTP: checkout, bukti, verifikasi, terkirim, tracking", a
   assert.equal(proofAdmin.status, 200);
   assert.equal(proofAdmin.headers.get("content-type"), "image/png");
 
+  const reviewed = await handleRequest(jsonReq(`/api/admin/orders/${order.id}/proof-reviewed`, {}, csrf(cookie)), store);
+  assert.equal(reviewed.status, 200);
   const verify = await handleRequest(jsonReq(
     `/api/admin/orders/${order.id}/verify`,
     { checklist: { nominalCocok: true, transaksiMasuk: true, usernameCocok: true } },
-    { cookie }
+    csrf(cookie)
   ), store);
   assert.equal(verify.status, 200);
 
-  const deliver = await handleRequest(jsonReq(`/api/admin/orders/${order.id}/deliver`, {}, { cookie }), store);
+  const deliver = await handleRequest(jsonReq(`/api/admin/orders/${order.id}/deliver`, {}, csrf(cookie)), store);
   assert.equal(deliver.status, 200);
   assert.equal((await deliver.json()).order.state, "delivered");
 
-  const tracking = await (await handleRequest(req("/api/tracking?token=" + trackingToken), store)).json();
+  const tracking = await (await handleRequest(jsonReq("/api/tracking", { token: trackingToken }), store)).json();
   assert.equal(tracking.order.state, "delivered");
-  const trackingSalah = await handleRequest(req("/api/tracking?token=ngawur"), store);
+  const trackingQuery = await handleRequest(req("/api/tracking?token=" + trackingToken), store);
+  assert.equal(trackingQuery.status, 404); // token tidak lewat query lagi
+  const trackingSalah = await handleRequest(jsonReq("/api/tracking", { token: "ngawur" }), store);
   assert.equal(trackingSalah.status, 404);
 });
 
@@ -117,7 +128,7 @@ test("staging reset dan jalan pintas waktu terlindung sesi admin", async () => {
   const anonTime = await handleRequest(jsonReq("/api/admin/staging/time", { advanceMs: 1000 }), store);
   assert.equal(anonTime.status, 401);
   const cookie = await adminCookie(store);
-  const okTime = await handleRequest(jsonReq("/api/admin/staging/time", { advanceMs: 1000 }, { cookie }), store);
+  const okTime = await handleRequest(jsonReq("/api/admin/staging/time", { advanceMs: 1000 }, csrf(cookie)), store);
   assert.equal(okTime.status, 200);
 });
 
@@ -126,7 +137,7 @@ test("logout HTTP memutus sesi, cookie lama tidak bisa masuk lagi", async () => 
   const cookie = await adminCookie(store);
   const before = await handleRequest(req("/api/admin/orders", { headers: { cookie } }), store);
   assert.equal(before.status, 200);
-  await handleRequest(req("/api/admin/logout", { method: "POST", headers: { cookie } }), store);
+  await handleRequest(req("/api/admin/logout", { method: "POST", headers: csrf(cookie) }), store);
   const after = await handleRequest(req("/api/admin/orders", { headers: { cookie } }), store);
   assert.equal(after.status, 401);
 });
