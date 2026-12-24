@@ -28,6 +28,19 @@ export const TRANSITIONS = {
   refunded: [],
 };
 
+export const STATE_LABELS = {
+  awaiting_payment: "menunggu pembayaran",
+  awaiting_verification: "menunggu verifikasi admin",
+  proof_rejected: "bukti ditolak admin",
+  verified_queued: "terverifikasi, antre kirim",
+  delivered: "terkirim",
+  expired: "kedaluwarsa",
+  cancelled: "dibatalkan",
+  refund_pending: "refund diajukan",
+  refunded: "refund selesai",
+};
+export const stateLabel = (state) => STATE_LABELS[state] || "status tidak dikenal";
+
 const DEMO_SETTINGS = {
   // Semua angka di bawah ini demo terlabeli, menunggu angka tuan.
   // Bisa diubah lewat admin, jangan dianggap angka asli.
@@ -51,7 +64,7 @@ const DEMO_SETTINGS = {
 
 export const NOMINAL_QUARANTINE_MS = 24 * 3600 * 1000;
 export const IDEMPOTENCY_TTL_MS = 24 * 3600 * 1000;
-export const GACHA_NETWORK_DAILY_MAX = 2;
+export const GACHA_NETWORK_DAILY_MAX = 1;
 const SETTING_KEYS = ["paymentMinutes","uniqueNominalMax","voucherDemoCode","voucherDemoAmount","voucherMinSpend","gachaTierAmounts","gachaVoucherExpiryDays","operatingHoursText","sessionHours","verificationMinutes","flashSaleEnabled","flashSaleItemId","flashSalePrice","flashSaleStartsAt","flashSaleEndsAt"];
 
 const DEMO_CATALOG = [
@@ -87,6 +100,20 @@ async function sha256Hex(text) {
 async function sha256Bytes(bytes) {
   const digest = await crypto.subtle.digest("SHA-256", bytes);
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+// Versi sesi diturunkan dari password dengan PBKDF2, jadi rotasi
+// password otomatis menggugurkan sesi lama tanpa version bump manual
+// dan tanpa menyimpan hash password cepat di record sesi. Nilai yang
+// disimpan di sesi adalah hasil turunan lambat yang terpotong, bukan
+// password dan bukan hash cepatnya.
+export async function derivePasswordVersion(password) {
+  if (!password) return "tanpa-password";
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(String(password)), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits(
+    { name: "PBKDF2", hash: "SHA-256", salt: new TextEncoder().encode("tera-store-bab-warna-sesi-v1"), iterations: 60000 },
+    key, 128
+  );
+  return "pw-" + [...new Uint8Array(bits)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 function timingSafeEqual(a, b) {
   const x = String(a), y = String(b);
@@ -190,7 +217,7 @@ export class Store {
   updateSettingsInner(patch) {
     if (!patch || typeof patch !== "object" || Array.isArray(patch)) throw new StoreError("pengaturan_tidak_sah", "Pengaturan demo tidak sah.");
     const next = { ...this.settings() };
-    for (const key of SETTING_KEYS) if (key in patch) next[key] = patch[key];
+    for (const key of SETTING_KEYS) if (key in patch && patch[key] !== undefined && patch[key] !== null) next[key] = patch[key];
     next.paymentMinutes = intIn(next.paymentMinutes, 5, 30, "Batas bayar");
     next.uniqueNominalMax = intIn(next.uniqueNominalMax, 1, 50, "Nominal unik maksimal");
     next.verificationMinutes = intIn(next.verificationMinutes, 60, 10080, "Batas verifikasi");
@@ -302,6 +329,14 @@ export class Store {
       const rec = JSON.parse(raw);
       if (rec.expiresAt && now > rec.expiresAt) this.del(key);
     }
+    this.cleanupOrphanProofs();
+  }
+
+  cleanupOrphanProofs() {
+    const referenced = new Set(this.list("order:").map((o) => o.proofId).filter(Boolean));
+    for (const [key] of this.kv.list("proof:")) {
+      if (!referenced.has(key.slice("proof:".length))) this.del(key);
+    }
   }
 
   quarantineNominal(order) {
@@ -337,7 +372,7 @@ export class Store {
     if (!allowed.includes(to)) {
       throw new StoreError(
         "transisi_tidak_sah",
-        `Status ${order.state} tidak bisa pindah ke ${to}.`,
+        `Status ${stateLabel(order.state)} tidak bisa pindah ke ${stateLabel(to)}.`,
         409
       );
     }
@@ -407,9 +442,11 @@ export class Store {
     const idemKey = String(idempotencyKey ?? "").trim();
     let idemHash = null;
     // Token tracking selalu acak independen entropi tinggi, tidak pernah
-    // diturunkan dari kunci idempotency. Server hanya menyimpan hash-nya.
-    // Replay idempotency menerbitkan token baru dan mencabut token lama,
-    // jadi tidak ada token plaintext yang perlu disimpan untuk replay.
+    // diturunkan dari kunci idempotency. Server hanya menyimpan hash-nya
+    // dan token hanya diterbitkan sekali, pada checkout pertama. Replay
+    // idempotency hanya mengembalikan status pesanan tanpa kredensial
+    // baru, jadi kunci dan isi pesanan yang diketahui orang lain tidak
+    // bisa dipakai menerbitkan token atau mencabut token pembeli sah.
     const trackingToken = randomHex(32);
     if (idemKey) {
       if (!/^[A-Za-z0-9_-]{16,128}$/.test(idemKey)) throw new StoreError("idempotency_tidak_sah", "Kunci checkout demo tidak sah, muat ulang halaman ya.");
@@ -433,11 +470,7 @@ export class Store {
           }
           const old = this.get("order:" + prior.orderId);
           if (old) {
-            if (old.trackingHash) this.del("tracking:" + old.trackingHash);
-            old.trackingHash = trackingHash;
-            this.put("order:" + old.id, old);
-            this.put("tracking:" + trackingHash, old.id);
-            return { order: publicOrder(old), trackingToken, idempotentReplay: true, serverNow: this.now() };
+            return { order: publicOrder(old), trackingToken: null, idempotentReplay: true, serverNow: this.now() };
           }
         }
         if (prior) this.del("idem:" + idemHash);
@@ -503,6 +536,7 @@ export class Store {
         proofId: null, proofHash: null, proofVersion: 0, proofReviewedHash: null,
         firstProofAt: null, verificationExpiresAt: null,
         trackingHash,
+        originEnvironment: this.stagingEnabled ? "staging-demo" : (this.environment || "produksi"),
         history: [{ from: null, to: "awaiting_payment", actor: "buyer", note: "Pesanan demo dibuat, stok tereservasi.", at: now }],
         demo: true,
       };
@@ -572,6 +606,9 @@ export class Store {
         throw new StoreError("order_kedaluwarsa", "Batas total verifikasi demo sudah lewat. Bukti telat tidak otomatis lunas, hubungi admin demo.", 409);
       }
       const version = (order.proofVersion || 0) + 1;
+      // Bukti lama yang tergantikan dihapus di transaksi yang sama,
+      // tidak ditinggal jadi record yatim.
+      if (order.proofId && order.proofId !== proofId) this.del("proof:" + order.proofId);
       this.put("proof:" + proofId, { id: proofId, orderId: order.id, contentType: kind, hash: proofHash, version, base64, uploadedAt: now, demo: true });
       order.proofId = proofId;
       order.proofHash = proofHash;
@@ -648,10 +685,11 @@ export class Store {
     const csrfToken = randomHex(24);
     const hash = await sha256Hex(token);
     const csrfHash = await sha256Hex(csrfToken);
-    // Sesi tidak menyimpan hash password dalam bentuk apa pun. Invalidasi
-    // lewat epoch sesi dan versi password dari environment: rotasi
-    // password wajib menaikkan ADMIN_PASSWORD_VERSION atau mencabut
-    // semua sesi dari admin sebelum password diganti.
+    // Sesi tidak menyimpan password atau hash cepatnya. Invalidasi lewat
+    // epoch sesi dan versi password turunan PBKDF2 dari password aktif,
+    // jadi rotasi password otomatis menggugurkan sesi lama tanpa
+    // version bump manual. ADMIN_PASSWORD_VERSION eksplisit tetap bisa
+    // dipakai operator untuk memaksa gugur semua sesi.
     this.tx(() => this.put("session:" + hash, {
       createdAt: this.now(),
       expiresAt: this.now() + this.settings().sessionHours * 3600 * 1000,
@@ -717,7 +755,7 @@ export class Store {
     if (!c.nominalCocok || !c.transaksiMasuk || !c.usernameCocok) {
       throw new StoreError("checklist_belum_lengkap", "Verifikasi demo butuh tiga cocok: nominal unik, transaksi masuk, dan username. Lengkapi checklist-nya dulu.");
     }
-    if (order.state !== "awaiting_verification") throw new StoreError("transisi_tidak_sah", `Status ${order.state} tidak bisa pindah ke verified_queued.`, 409);
+    if (order.state !== "awaiting_verification") throw new StoreError("transisi_tidak_sah", `Status ${stateLabel(order.state)} tidak bisa pindah ke ${stateLabel("verified_queued")}.`, 409);
     if (!order.proofId || !order.proofHash) throw new StoreError("bukti_belum_ada", "Belum ada bukti demo untuk diverifikasi.", 409);
     if (checklist.proofHash && checklist.proofHash !== order.proofHash) throw new StoreError("bukti_berubah", "Bukti demo berubah sesudah diperiksa, periksa versi terbaru dulu.", 409);
     if (order.proofReviewedHash !== order.proofHash) throw new StoreError("bukti_belum_diperiksa", "Buka bukti demo versi terbaru dulu sebelum verifikasi.", 409);
@@ -785,6 +823,16 @@ export class Store {
     });
   }
 
+  deviceCookieSecret() {
+    this.seedIfNeeded();
+    let secret = this.get("meta:deviceCookieSecret");
+    if (!secret || typeof secret !== "string" || secret.length < 32) {
+      secret = randomHex(32);
+      this.put("meta:deviceCookieSecret", secret);
+    }
+    return secret;
+  }
+
   // ---------- gacha 7C ----------
   // Satu klaim per username Roblox dan per device per hari (Asia/Jakarta),
   // tanpa login pembeli. Tier ditentukan server: 80 kecil, 15 sedang, 5 besar.
@@ -835,20 +883,27 @@ export class Store {
   // Reset dan jalan pintas waktu hanya dipanggil sesudah sesi admin
   // terverifikasi di lapisan HTTP. Pengunjung biasa tidak punya jalurnya.
   assertDemoData() {
-    // Guard tidak percaya label demo di settings atau order, karena core
-    // selalu menulis demo true. Yang dipercaya hanya environment staging
-    // eksplisit dari konfigurasi server dan penanda asal seed yang
-    // ditulis server saat data pertama ditanam di environment itu.
-    // Data yang ditanam di luar staging, walau semua order-nya berlabel
-    // demo, tidak punya penanda itu dan reset menolak jalan.
+    // Guard memeriksa isi data saat ini, bukan hanya asal seed. Database
+    // yang awalnya staging lalu kemudian berisi transaksi dari
+    // environment lain tetap menolak reset dan geser waktu: setiap
+    // pesanan, bukti, voucher, dan klaim gacha yang ada sekarang harus
+    // berlabel demo dan pesanan harus lahir di staging-demo. Pesanan
+    // lama tanpa penanda asal environment dianggap bukan demo, aman.
     const provenance = this.get("meta:provenance");
-    const nonDemoOrder = this.list("order:").some((o) => o.demo !== true);
-    if (!this.stagingEnabled || !provenance || provenance.kind !== "tera-staging-demo-seed" || nonDemoOrder) {
-      throw new StoreError("staging_data_bukan_demo", "Endpoint staging demo menolak jalan karena environment atau asal data bukan staging demo eksplisit.", 409);
+    const orders = this.list("order:");
+    const nonDemoOrder = orders.some((o) => o.demo !== true || o.originEnvironment !== "staging-demo");
+    const nonDemoProof = this.list("proof:").some((pr) => pr.demo !== true);
+    const nonDemoVoucher = this.list("voucher:").some((v) => v.demo !== true);
+    const nonDemoGacha = this.list("gacha:").some((g) => g && g.code && !String(g.code).startsWith("GACHA-"));
+    if (!this.stagingEnabled || !provenance || provenance.kind !== "tera-staging-demo-seed" || nonDemoOrder || nonDemoProof || nonDemoVoucher || nonDemoGacha) {
+      throw new StoreError("staging_data_bukan_demo", "Endpoint staging demo menolak jalan karena environment, asal data, atau isi data saat ini bukan staging demo eksplisit.", 409);
     }
   }
-  stagingReset() {
+  stagingReset(confirmation) {
     this.assertDemoData();
+    if (confirmation !== "reset-data-demo") {
+      throw new StoreError("staging_konfirmasi_kurang", "Reset staging demo butuh konfirmasi destruktif eksplisit.", 409);
+    }
     return this.tx(() => this.stagingResetInner());
   }
   stagingResetInner() {
@@ -899,47 +954,106 @@ const maxImageSide = 8000;
 function dimensionsOk(w, h) {
   return Number.isInteger(w) && Number.isInteger(h) && w > 0 && h > 0 && w <= maxImageSide && h <= maxImageSide && w * h <= maxImagePixels;
 }
+const CRC_TABLE = (() => {
+  const table = new Int32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    table[n] = c;
+  }
+  return table;
+})();
+function crc32(bytes, start, end) {
+  let c = 0xffffffff;
+  for (let i = start; i < end; i++) c = CRC_TABLE[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+// Validasi struktur gambar sedalam yang bisa dilakukan runtime Worker
+// tanpa decoder gambar penuh: PNG diurai per chunk dengan CRC, JPEG
+// diurai per marker sampai scan dan EOI, WebP diurai per chunk RIFF.
+// Ini menolak header palsu, chunk rusak, dan bom dimensi sebelum file
+// disimpan. Decode piksel penuh tidak tersedia di runtime ini, jadi
+// bukti tetap disajikan ke admin dengan nosniff dan CSP sandbox.
 function sniffImage(bytes) {
   const ascii = (a,b) => String.fromCharCode(...bytes.slice(a,b));
   const be32 = (o) => ((bytes[o] << 24) >>> 0) + (bytes[o+1] << 16) + (bytes[o+2] << 8) + bytes[o+3];
   const be16 = (o) => (bytes[o] << 8) + bytes[o+1];
   const le24 = (o) => bytes[o] + (bytes[o+1] << 8) + (bytes[o+2] << 16);
-  if (bytes.length >= 45 && bytes[0]===0x89 && ascii(1,4)==="PNG" && ascii(12,16)==="IHDR" && ascii(bytes.length-8,bytes.length-4)==="IEND") {
-    // Dimensi IHDR dicek sebelum decode, header bom dekompresi ditolak.
-    return dimensionsOk(be32(16), be32(20)) ? "image/png" : null;
+  const le32 = (o) => (bytes[o] | (bytes[o+1] << 8) | (bytes[o+2] << 16) | (bytes[o+3] << 24)) >>> 0;
+  if (bytes.length >= 45 && bytes[0]===0x89 && ascii(1,4)==="PNG") {
+    let o = 8, seenIhdr = false, seenIdat = false, dims = null;
+    while (o + 12 <= bytes.length) {
+      const len = be32(o);
+      const type = ascii(o + 4, o + 8);
+      if (len > bytes.length || o + 12 + len > bytes.length) return null;
+      if (crc32(bytes, o + 4, o + 8 + len) !== be32(o + 8 + len)) return null;
+      if (!seenIhdr && type !== "IHDR") return null;
+      if (type === "IHDR") {
+        if (seenIhdr || len !== 13) return null;
+        seenIhdr = true;
+        dims = [be32(o + 8), be32(o + 12)];
+        if (!dimensionsOk(dims[0], dims[1])) return null;
+      }
+      if (type === "IDAT") seenIdat = true;
+      o += 12 + len;
+      if (type === "IEND") {
+        return seenIhdr && seenIdat && len === 0 && o === bytes.length ? "image/png" : null;
+      }
+    }
+    return null;
   }
   if (bytes.length >= 4 && bytes[0]===0xff && bytes[1]===0xd8 && bytes[bytes.length-2]===0xff && bytes[bytes.length-1]===0xd9) {
-    let o = 2;
-    while (o + 9 < bytes.length) {
+    let o = 2, dims = null;
+    while (o + 4 <= bytes.length) {
       if (bytes[o] !== 0xff) return null;
-      const marker = bytes[o+1];
-      if (marker === 0xd9) break;
+      let marker = bytes[o+1];
+      while (marker === 0xff && o + 2 < bytes.length) { o += 1; marker = bytes[o+1]; }
+      if (marker === 0xd9) return dims && o + 2 === bytes.length ? "image/jpeg" : null;
+      if (marker === 0xda) { // SOS: data scan sampai EOI di akhir file
+        if (!dims) return null;
+        const len = be16(o+2);
+        if (len < 2 || o + 2 + len > bytes.length - 2) return null;
+        return "image/jpeg";
+      }
+      if (marker >= 0xd0 && marker <= 0xd8) { o += 2; continue; }
       const len = be16(o+2);
       if (len < 2 || o + 2 + len > bytes.length) return null;
       if ([0xc0,0xc1,0xc2].includes(marker)) {
-        return dimensionsOk(be16(o+7), be16(o+5)) ? "image/jpeg" : null;
+        if (len < 8) return null;
+        dims = [be16(o+7), be16(o+5)];
+        if (!dimensionsOk(dims[0], dims[1])) return null;
       }
       o += 2 + len;
     }
     return null;
   }
   if (bytes.length >= 20 && ascii(0,4)==="RIFF" && ascii(8,12)==="WEBP") {
-    const riffSize = bytes[4] | (bytes[5]<<8) | (bytes[6]<<16) | (bytes[7]<<24);
-    if (riffSize !== bytes.length - 8) return null;
-    const chunk = ascii(12,16);
-    if (chunk === "VP8X" && bytes.length >= 30) {
-      return dimensionsOk(le24(24) + 1, le24(27) + 1) ? "image/webp" : null;
+    if (le32(4) !== bytes.length - 8) return null;
+    let o = 12, dims = null, seenImage = false;
+    while (o + 8 <= bytes.length) {
+      const chunk = ascii(o, o + 4);
+      const size = le32(o + 4);
+      const data = o + 8;
+      if (data + size > bytes.length) return null;
+      if (chunk === "VP8X") {
+        if (size < 10) return null;
+        dims = [le24(data + 4) + 1, le24(data + 7) + 1];
+      } else if (chunk === "VP8L") {
+        if (size < 5 || bytes[data] !== 0x2f) return null;
+        const bits = le32(data + 1);
+        dims = [(bits & 0x3fff) + 1, ((bits >> 14) & 0x3fff) + 1];
+        seenImage = true;
+      } else if (chunk === "VP8 ") {
+        if (size < 10) return null;
+        dims = [(bytes[data+6] | (bytes[data+7] << 8)) & 0x3fff, (bytes[data+8] | (bytes[data+9] << 8)) & 0x3fff];
+        seenImage = true;
+      } else if (chunk === "ANMF" || chunk === "ALPH") {
+        seenImage = true;
+      }
+      o = data + size + (size % 2);
     }
-    if (chunk === "VP8L" && bytes.length >= 25 && bytes[20] === 0x2f) {
-      const bits = bytes[21] | (bytes[22] << 8) | (bytes[23] << 16) | (bytes[24] << 24);
-      return dimensionsOk((bits & 0x3fff) + 1, ((bits >> 14) & 0x3fff) + 1) ? "image/webp" : null;
-    }
-    if (chunk === "VP8 " && bytes.length >= 30) {
-      const w = (bytes[26] | (bytes[27] << 8)) & 0x3fff;
-      const h = (bytes[28] | (bytes[29] << 8)) & 0x3fff;
-      return dimensionsOk(w, h) ? "image/webp" : null;
-    }
-    return null;
+    if (o !== bytes.length && o !== bytes.length + 1) return null;
+    return seenImage && dims && dimensionsOk(dims[0], dims[1]) ? "image/webp" : null;
   }
   return null;
 }

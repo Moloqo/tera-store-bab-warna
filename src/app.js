@@ -86,6 +86,20 @@ export function trustedClientBucket(request, viaCloudflare) {
   return "tanpa-cloudflare";
 }
 function clientId(request, viaCloudflare) { return trustedClientBucket(request, viaCloudflare); }
+// Ember rate limit dipisah per aksi di core, dan untuk aksi pembeli
+// identitasnya subnet plus sidik user-agent pendek. Pengguna sah yang
+// berbagi subnet atau ember luar Cloudflare tidak langsung saling
+// menghabiskan kuota, sementara login admin tetap ember subnet murni
+// supaya rotasi user-agent tidak mereset batas login. Sidik ini bisa
+// dipalsukan, jadi ini keadilan ember, bukan bukti identitas.
+export function rateIdentity(request, viaCloudflare, action) {
+  const bucket = trustedClientBucket(request, viaCloudflare);
+  if (action === "login") return bucket;
+  const ua = String(request.headers.get("user-agent") || "").slice(0, 160);
+  let h = 0;
+  for (let i = 0; i < ua.length; i++) h = ((h * 31) + ua.charCodeAt(i)) >>> 0;
+  return bucket + ":" + h.toString(16).padStart(8, "0");
+}
 
 async function networkHash(request, viaCloudflare) {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("gacha-network:" + clientId(request, viaCloudflare)));
@@ -98,7 +112,11 @@ async function networkHash(request, viaCloudflare) {
 export function parseProofMultipart(raw, contentType) {
   const match = /boundary=(?:"([^"]+)"|([^;]+))/.exec(contentType || "");
   if (!match) throw new StoreError("bukti_tidak_sah", "Form bukti demo tidak sah.");
-  const boundary = new TextEncoder().encode("--" + (match[1] || match[2]).trim());
+  const boundaryText = (match[1] || match[2]).trim();
+  if (!boundaryText || boundaryText.length > 70 || /[\r\n]/.test(boundaryText)) {
+    throw new StoreError("bukti_tidak_sah", "Form bukti demo tidak sah.");
+  }
+  const dash = new TextEncoder().encode("--" + boundaryText);
   const headerEnd = new TextEncoder().encode("\r\n\r\n");
   const find = (needle, from) => {
     outer: for (let i = from; i + needle.length <= raw.length; i++) {
@@ -107,22 +125,61 @@ export function parseProofMultipart(raw, contentType) {
     }
     return -1;
   };
-  let pos = find(boundary, 0);
-  let fileBytes = null, token = null, fileType = "";
+  // Delimiter sah hanya di awal body atau sesudah CRLF, dan harus
+  // diikuti CRLF atau penutup --. Urutan byte mirip boundary di dalam
+  // isi file yang tidak memenuhi pola itu bukan delimiter.
+  const findDelimiter = (from) => {
+    let pos = find(dash, from);
+    while (pos >= 0) {
+      const atLineStart = pos === 0 || (pos >= 2 && raw[pos - 2] === 13 && raw[pos - 1] === 10);
+      const after = pos + dash.length;
+      const closing = raw[after] === 45 && raw[after + 1] === 45;
+      const newline = raw[after] === 13 && raw[after + 1] === 10;
+      if (atLineStart && (closing || newline)) return pos;
+      pos = find(dash, pos + 1);
+    }
+    return -1;
+  };
+  let pos = findDelimiter(0);
+  if (pos < 0) throw new StoreError("bukti_tidak_sah", "Form bukti demo tidak sah.");
+  let fileBytes = null, token = null, fileType = "", parts = 0;
+  const seen = new Set();
   while (pos >= 0) {
-    let start = pos + boundary.length;
+    let start = pos + dash.length;
     if (raw[start] === 45 && raw[start + 1] === 45) break;
-    if (raw[start] === 13 && raw[start + 1] === 10) start += 2;
+    start += 2; // CRLF sesudah delimiter, sudah divalidasi findDelimiter
     const headEnd = find(headerEnd, start);
-    if (headEnd < 0) break;
-    const headers = new TextDecoder().decode(raw.subarray(start, headEnd)).toLowerCase();
+    if (headEnd < 0 || headEnd - start > 8192) throw new StoreError("bukti_tidak_sah", "Form bukti demo tidak sah.");
+    const headerText = new TextDecoder().decode(raw.subarray(start, headEnd));
+    const headers = {};
+    for (const line of headerText.split("\r\n")) {
+      const idx = line.indexOf(":");
+      if (idx <= 0) throw new StoreError("bukti_tidak_sah", "Form bukti demo tidak sah.");
+      headers[line.slice(0, idx).trim().toLowerCase()] = line.slice(idx + 1).trim();
+    }
+    const disposition = headers["content-disposition"] || "";
+    const nameMatch = /(?:^|;)\s*name="([^"]+)"/.exec(disposition);
+    if (!/^form-data(?:;|$)/.test(disposition) || !nameMatch) {
+      throw new StoreError("bukti_tidak_sah", "Form bukti demo tidak sah.");
+    }
+    const name = nameMatch[1];
+    if (seen.has(name)) throw new StoreError("bukti_tidak_sah", "Form bukti demo tidak sah.");
+    seen.add(name);
+    parts += 1;
+    if (parts > 4) throw new StoreError("bukti_tidak_sah", "Form bukti demo tidak sah.");
     const bodyStart = headEnd + 4;
-    const next = find(boundary, bodyStart);
-    if (next < 2) break;
-    const bodyEnd = next - 2; // CRLF sebelum boundary
-    const body = raw.subarray(bodyStart, bodyEnd);
-    if (headers.includes('name="proof"')) { fileBytes = body; fileType = (/content-type:\s*([^\r\n]+)/.exec(headers) || [])[1] || ""; }
-    if (headers.includes('name="trackingtoken"')) token = new TextDecoder().decode(body);
+    const next = findDelimiter(bodyStart);
+    if (next < 2) throw new StoreError("bukti_tidak_sah", "Form bukti demo tidak sah.");
+    const body = raw.subarray(bodyStart, next - 2);
+    if (name === "proof") {
+      fileBytes = body;
+      fileType = headers["content-type"] || "";
+    } else if (name === "trackingToken") {
+      if (body.length > 256) throw new StoreError("bukti_tidak_sah", "Form bukti demo tidak sah.");
+      token = new TextDecoder().decode(body);
+    } else {
+      throw new StoreError("bukti_tidak_sah", "Form bukti demo tidak sah.");
+    }
     pos = next;
   }
   return { fileBytes, token, fileType };
@@ -155,6 +212,11 @@ function originOk(request) {
   const origin = request.headers.get("origin");
   if (!origin) return true;
   try { return new URL(origin).host === new URL(request.url).host; } catch { return false; }
+}
+
+async function deviceSignature(store, deviceId) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("tera-device:" + store.deviceCookieSecret() + ":" + deviceId));
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 24);
 }
 
 export async function handleRequest(request, store, opts = {}) {
@@ -194,7 +256,7 @@ export async function handleRequest(request, store, opts = {}) {
     }
 
     if (method === "POST" && path === "/api/checkout") {
-      store.rateLimit("checkout", clientId(request, viaCloudflare), 30, 10 * 60 * 1000);
+      store.rateLimit("checkout", rateIdentity(request, viaCloudflare, "checkout"), 30, 10 * 60 * 1000);
       const body = await readJson(request, 65536, bodyTimeoutMs);
       const idempotencyKey = body.idempotencyKey || request.headers.get("idempotency-key");
       if (!idempotencyKey) {
@@ -210,7 +272,7 @@ export async function handleRequest(request, store, opts = {}) {
     }
 
     if (method === "POST" && path === "/api/proof") {
-      store.rateLimit("upload", clientId(request, viaCloudflare), 30, 10 * 60 * 1000);
+      store.rateLimit("upload", rateIdentity(request, viaCloudflare, "upload"), 30, 10 * 60 * 1000);
       // Body dibaca streaming dengan batas sebelum multipart diurai, jadi
       // kiriman chunked tanpa content-length pun tidak dibuffer tanpa batas.
       const raw = await readBounded(request, 2 * 1024 * 1024 + 65536, bodyTimeoutMs);
@@ -226,7 +288,7 @@ export async function handleRequest(request, store, opts = {}) {
     // Token tracking lewat body atau header, tidak lewat query supaya tidak
     // tertinggal di riwayat alamat dan log perantara.
     if (method === "POST" && path === "/api/tracking") {
-      store.rateLimit("tracking", clientId(request, viaCloudflare), 60, 10 * 60 * 1000);
+      store.rateLimit("tracking", rateIdentity(request, viaCloudflare, "tracking"), 60, 10 * 60 * 1000);
       const body = await readJson(request, 65536, bodyTimeoutMs);
       const token = request.headers.get("x-tracking-token") || body.token;
       const order = await store.tracking(token);
@@ -234,13 +296,24 @@ export async function handleRequest(request, store, opts = {}) {
     }
 
     if (method === "POST" && path === "/api/gacha") {
-      store.rateLimit("gacha", clientId(request, viaCloudflare), 30, 10 * 60 * 1000);
+      store.rateLimit("gacha", rateIdentity(request, viaCloudflare, "gacha"), 12, 10 * 60 * 1000);
       const body = await readJson(request, 65536, bodyTimeoutMs);
-      let deviceId = jar.tera_device;
+      // Cookie device ditandatangani server. Nilai karangan atau hasil
+      // edit tidak diterima sebagai device lama, server menerbitkan
+      // device baru. Menghapus cookie tetap bisa mendapat device baru,
+      // itu batas jujur tanpa login pembeli.
+      let deviceId = null;
+      const rawDevice = String(jar.tera_device || "");
+      const dot = rawDevice.lastIndexOf(".");
+      if (dot > 0) {
+        const candidate = rawDevice.slice(0, dot);
+        const signature = rawDevice.slice(dot + 1);
+        if (/^[a-f0-9]{32}$/.test(candidate) && signature === await deviceSignature(store, candidate)) deviceId = candidate;
+      }
       const headers = {};
-      if (!deviceId || !/^[a-f0-9]{32}$/.test(deviceId)) {
+      if (!deviceId) {
         deviceId = randomHex(16);
-        headers["set-cookie"] = `tera_device=${deviceId}; Path=/; HttpOnly; SameSite=Lax${secure}; Max-Age=${365 * 24 * 3600}`;
+        headers["set-cookie"] = `tera_device=${deviceId}.${await deviceSignature(store, deviceId)}; Path=/; HttpOnly; SameSite=Lax${secure}; Max-Age=${365 * 24 * 3600}`;
       }
       const result = store.claimGacha({ username: body.username, deviceId, networkId: await networkHash(request, viaCloudflare) });
       return json(result, 201, headers);
@@ -248,7 +321,7 @@ export async function handleRequest(request, store, opts = {}) {
 
     // ---------- admin ----------
     if (method === "POST" && path === "/api/admin/login") {
-      store.rateLimit("login", clientId(request, viaCloudflare), 10, 10 * 60 * 1000);
+      store.rateLimit("login", rateIdentity(request, viaCloudflare, "login"), 10, 10 * 60 * 1000);
       const loginCsrf = request.headers.get("x-csrf-token") || "";
       if (!originOk(request) || !/^[a-f0-9]{48}$/.test(loginCsrf) || loginCsrf !== jar.tera_login_csrf) {
         throw new StoreError("csrf_tidak_sah", "Token keamanan login admin demo tidak sah, muat ulang halaman admin ya.", 403);
@@ -287,7 +360,9 @@ export async function handleRequest(request, store, opts = {}) {
       }
       if (method === "POST" && path === "/api/admin/staging/reset") {
         if (!store.stagingEnabled) throw new StoreError("rute_tidak_ada", "Rute demo tidak ketemu.", 404);
-        store.stagingReset();
+        const body = await readJson(request, 65536, bodyTimeoutMs);
+        await requireAdmin({ csrf: true });
+        store.stagingReset(body.confirm);
         return json({ ok: true, demo: true });
       }
       if (method === "POST" && path === "/api/admin/staging/time") {

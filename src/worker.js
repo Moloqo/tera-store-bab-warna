@@ -1,7 +1,7 @@
 // Satu Cloudflare Worker + Durable Object SQLite, pola /white.
 // Siap deploy nanti, TIDAK dideploy sekarang. Semua request diteruskan ke
 // satu Durable Object supaya reservasi stok dan nominal unik berurutan.
-import { Store } from "./core.js";
+import { Store, derivePasswordVersion } from "./core.js";
 import { handleRequest } from "./app.js";
 
 export class TeraStoreDO {
@@ -42,14 +42,26 @@ export class TeraStoreDO {
   }
 
   async fetch(request) {
+    // Versi sesi diturunkan dari password aktif dan di-cache di memori
+    // Durable Object ini, jadi rotasi secret password otomatis
+    // menggugurkan sesi lama. ADMIN_PASSWORD_VERSION eksplisit hanya
+    // untuk memaksa gugur sesi tanpa mengganti password.
+    if (!this.passwordVersionPromise || this.passwordVersionFor !== (this.env.ADMIN_PASSWORD || "")) {
+      this.passwordVersionFor = this.env.ADMIN_PASSWORD || "";
+      this.passwordVersionPromise = this.env.ADMIN_PASSWORD_VERSION
+        ? Promise.resolve(this.env.ADMIN_PASSWORD_VERSION)
+        : derivePasswordVersion(this.passwordVersionFor);
+    }
     const store = new Store(this.kv, {
       adminPassword: this.env.ADMIN_PASSWORD || "",
-      passwordVersion: this.env.ADMIN_PASSWORD_VERSION || "1",
+      passwordVersion: await this.passwordVersionPromise,
       environment: this.env.ENVIRONMENT || "",
       stagingEnabled: this.env.STAGING_DEMO === "1",
     });
     // request.cf hanya ada bila request benar-benar lewat Cloudflare,
-    // itu bukti asal untuk mempercayai cf-connecting-ip.
+    // itu bukti asal untuk mempercayai cf-connecting-ip. Catatan jujur:
+    // request.cf diteruskan ke Durable Object lewat stub.fetch, perilaku
+    // runtime Cloudflare sungguhan belum terbukti karena belum deploy.
     return handleRequest(request, store, { viaCloudflare: Boolean(request.cf && request.cf.colo) });
   }
 }

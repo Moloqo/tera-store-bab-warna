@@ -1,12 +1,12 @@
 // Jalan lokal tanpa Cloudflare, data demo di memori proses ini saja.
 // Produksi staging nanti memakai Worker + Durable Object SQLite.
 import { createServer } from "node:http";
-import { Store, mapKv } from "./core.js";
+import { Store, mapKv, derivePasswordVersion } from "./core.js";
 import { handleRequest } from "./app.js";
 
 const store = new Store(mapKv(), {
   adminPassword: process.env.ADMIN_PASSWORD || "",
-  passwordVersion: process.env.ADMIN_PASSWORD_VERSION || "1",
+  passwordVersion: process.env.ADMIN_PASSWORD_VERSION || await derivePasswordVersion(process.env.ADMIN_PASSWORD || ""),
   environment: process.env.ENVIRONMENT || "",
   stagingEnabled: process.env.STAGING_DEMO === "1",
 });

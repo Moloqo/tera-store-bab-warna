@@ -12,7 +12,7 @@ button{cursor:pointer}
 header.bar{position:sticky;top:0;z-index:20;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;padding:14px 16px;background:#005c46;color:#fff}
 .brand{font-weight:800;font-size:1.15rem;letter-spacing:-.02em}
 nav{display:flex;flex-wrap:wrap;gap:8px}
-nav a,nav button{border:1.5px solid currentColor;background:transparent;color:inherit;border-radius:999px;padding:8px 14px;font-weight:700;text-decoration:none}
+nav a,nav button{border:1.5px solid currentColor;background:transparent;color:inherit;border-radius:999px;padding:12px 16px;min-height:44px;display:inline-flex;align-items:center;font-weight:700;text-decoration:none}
 .cartbtn{background:#14161c;color:#fff;border-color:transparent}
 section{padding:40px max(16px,6vw) 30px;color:#fff;position:relative;scroll-margin-top:84px}
 #beranda{background:#005c46;padding-top:18px}
@@ -33,7 +33,7 @@ p{max-width:44rem}
 .ghost{border:1.5px solid currentColor;background:transparent;color:inherit;border-radius:999px;padding:12px 20px;font-weight:700}
 .row{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
 .maps{display:flex;flex-wrap:wrap;gap:10px;margin:20px 0 4px}
-.maps button{border:1.5px solid currentColor;background:transparent;color:inherit;border-radius:16px;padding:12px 16px;font-weight:800;text-align:left}
+.maps button{border:1.5px solid currentColor;background:transparent;color:inherit;border-radius:16px;padding:14px 16px;min-height:48px;font-weight:800;text-align:left;overflow-wrap:anywhere}
 .maps button[aria-pressed="true"]{background:#14161c;color:#fff;border-color:transparent}
 .honest{border:1.5px dashed currentColor;border-radius:18px;padding:14px 16px;margin:20px 0;max-width:46rem}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:14px;margin:18px 0}
@@ -41,18 +41,21 @@ p{max-width:44rem}
 .slot{font-weight:800;font-size:1.12rem;line-height:1.2}
 .tag{font-size:.85rem;font-weight:700;opacity:1}
 .card .price{font-size:1.35rem}
-.card button{border:0;border-radius:999px;padding:10px 16px;font-weight:800;background:#14161c;color:#fff;align-self:flex-start}
+.card button{border:0;border-radius:999px;padding:12px 18px;min-height:44px;font-weight:800;background:#14161c;color:#fff;align-self:flex-start}
 .card button[disabled]{cursor:not-allowed;background:#3c4048;color:#fff}
 .card .detail{background:transparent;color:inherit;border:1.5px solid currentColor}
 .panel{background:rgba(255,255,255,.16);color:inherit;border-radius:28px;padding:22px;margin:18px 0;border:1px solid rgba(255,255,255,.35)}
 #keranjang .panel{background:rgba(255,255,255,.55);border-color:rgba(20,22,28,.2)}
 .line{display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px;padding:10px 0;border-top:1px solid rgba(128,128,128,.45)}
 .qty{display:inline-flex;gap:8px;align-items:center}
-.qty button{width:38px;height:38px;border-radius:50%;border:1.5px solid currentColor;background:transparent;color:inherit;font-weight:800}
-.remove{border:0;background:transparent;color:inherit;font-weight:700;text-decoration:underline}
+.qty button{width:44px;height:44px;flex:none;border-radius:50%;border:1.5px solid currentColor;background:transparent;color:inherit;font-weight:800}
+.remove{border:0;background:transparent;color:inherit;font-weight:700;text-decoration:underline;min-height:44px;padding:10px 8px}
 label{font-weight:700;display:block;margin:14px 0 6px}
 input[type="text"],input[type="password"],input[type="number"]{width:100%;max-width:30rem;padding:13px 15px;border-radius:14px;border:1.5px solid rgba(0,0,0,.4);background:#fff;color:#14161c}
-input[type="file"]{max-width:100%;padding:10px 0}
+input[type="file"]{max-width:100%;min-height:48px;padding:12px 0;overflow-wrap:anywhere}
+input[type="checkbox"]{width:22px;height:22px;flex:none}
+h1,h2,h3,.slot,.card,.panel,.line,.tokenbox,th,td{overflow-wrap:anywhere}
+button:disabled{opacity:.65;cursor:not-allowed}
 .msg{font-weight:700;margin:12px 0;min-height:1.5em}
 .err{color:#8f1d16;background:#ffffff;font-weight:800;border-radius:12px;padding:8px 12px}
 .ok{color:#ffffff;background:#14161c;font-weight:800;border-radius:12px;padding:8px 12px}
@@ -150,6 +153,7 @@ export function storePage() {
     </div>
     <label for="voucher">Voucher, satu saja per pesanan</label>
     <input type="text" id="voucher" autocomplete="off" placeholder="Kode voucher demo, contoh HEMATDEMO">
+    <div class="row"><button type="button" class="ghost" id="voucherPreviewBtn">Pratinjau voucher demo</button></div>
     <p class="msg" id="voucherMsg" role="status"></p>
     <div class="line"><span>Subtotal demo</span><strong id="coSubtotal">Rp0</strong></div>
     <p class="msg" id="checkoutMsg" role="status"></p>
@@ -171,6 +175,7 @@ export function storePage() {
       <p class="tokenbox" id="trackingToken"></p>
       <label for="proof">Upload bukti bayar</label>
       <input type="file" id="proof" accept="image/png,image/jpeg,image/webp">
+      <p class="tag" id="proofFileInfo">Pilih gambar PNG, JPG, atau WebP, maksimal 2 MB demo.</p>
       <div class="row"><button type="button" class="buy" id="uploadProof">Kirim bukti demo</button></div>
       <p class="msg" id="proofMsg" role="status"></p>
     </div>
@@ -237,7 +242,7 @@ function checkoutKey(){if(!idemKey)idemKey="ck-"+[...crypto.getRandomValues(new 
 const $=id=>document.getElementById(id);
 const money=n=>"Rp"+Number(n).toLocaleString("id-ID");
 const item=id=>ITEMS.find(i=>i.id===id);
-function saveCart(){localStorage.setItem("teraCartDemo",JSON.stringify([...cart]))}
+function saveCart(){try{localStorage.setItem("teraCartDemo",JSON.stringify([...cart]))}catch(e){const m=$("cartMsg");if(m){m.textContent="Cart demo tidak bisa disimpan di perangkat ini, cart tetap jalan selama halaman terbuka.";m.className="msg err"}}}
 function subtotal(){let s=0;cart.forEach((q,id)=>{const i=item(id);if(i)s+=i.price*q});return s}
 function cartQty(){let s=0;cart.forEach((q,id)=>{if(!catalogLoaded||item(id))s+=q});return s}
 async function api(path,opts){
@@ -336,6 +341,13 @@ function setStep(state){
     li.className=idx>=0&&s<idx?"done":(s===idx?"now":"");
   });
 }
+$("voucherPreviewBtn").addEventListener("click",()=>{
+  const code=$("voucher").value.trim().toUpperCase();const m=$("voucherMsg");
+  // Pratinjau hanya ringkasan sisi pembeli. Server tidak membuka status
+  // kode voucher sebelum checkout, supaya respons tidak jadi oracle.
+  if(!code){m.textContent="Belum ada kode voucher demo yang ditulis. Subtotal demo kamu "+money(subtotal())+".";m.className="msg err";return}
+  m.textContent="Pratinjau demo: kode "+code+" akan dicek server saat checkout untuk subtotal "+money(subtotal())+". Potongan final dan sah tidaknya kode ditentukan server, satu voucher saja per pesanan.";m.className="msg ok";
+});
 $("createOrder").addEventListener("click",async()=>{
   const btn=$("createOrder");if(btn.disabled)return;btn.disabled=true;
   const m=$("checkoutMsg");m.textContent="";m.className="msg";
@@ -349,14 +361,14 @@ $("createOrder").addEventListener("click",async()=>{
       voucherCodes:$("voucher").value.trim()?[$("voucher").value.trim()]:[],
       idempotencyKey:checkoutKey()
     })});
-    order=data.order;trackingToken=data.trackingToken;if(data.serverNow)serverOffset=data.serverNow-Date.now();
+    order=data.order;if(data.trackingToken)trackingToken=data.trackingToken;if(data.serverNow)serverOffset=data.serverNow-Date.now();
     $("payment").hidden=false;
     $("orderCode").textContent=order.code+" demo";
     $("orderDiscount").textContent="-"+money(order.discount)+" demo";
     $("orderTotal").textContent=money(order.total)+" demo";
-    $("trackingToken").textContent=trackingToken;
-    $("trackToken").value=trackingToken;
-    m.textContent="Pesanan demo dibuat, stok tereservasi 30 menit. Bayar persis nominal uniknya ya.";m.className="msg ok";
+    $("trackingToken").textContent=trackingToken||"Token tracking demo hanya diterbitkan sekali pada checkout pertama dan tidak diterbitkan ulang. Pakai token dari percobaan pertama ya.";
+    if(trackingToken)$("trackToken").value=trackingToken;
+    m.textContent=data.idempotentReplay?"Pesanan demo ini sudah dibuat sebelumnya, tidak ada pesanan dobel dan token tracking tidak diterbitkan ulang.":"Pesanan demo dibuat, stok tereservasi 30 menit. Bayar persis nominal uniknya ya.";m.className="msg ok";
     setStep(order.state);
     cart.clear();saveCart();idemKey=null;loadCatalog();
     clearInterval(timerId);
@@ -374,11 +386,18 @@ $("copyNominal").addEventListener("click",async()=>{
   try{await navigator.clipboard.writeText(String(order.total));$("copyMsg").textContent="Nominal demo tersalin: "+money(order.total)+".";$("copyMsg").className="msg ok"}
   catch(e){$("copyMsg").textContent="Salin manual nominal demo ini: "+money(order.total)+".";$("copyMsg").className="msg err"}
 });
+$("proof").addEventListener("change",e=>{
+  const f=e.target.files[0];const info=$("proofFileInfo");
+  if(!f){info.textContent="Pilih gambar PNG, JPG, atau WebP, maksimal 2 MB demo.";return}
+  const okType=["image/png","image/jpeg","image/webp"].includes(f.type);
+  info.textContent=f.name+", "+Math.max(1,Math.round(f.size/1024))+" KB demo"+(okType&&f.size<=2*1024*1024?", siap dikirim.":", tidak sah. Pakai PNG, JPG, atau WebP maksimal 2 MB demo.");
+});
 $("uploadProof").addEventListener("click",async()=>{
   const btn=$("uploadProof");if(btn.disabled)return;btn.disabled=true;
   const m=$("proofMsg");const f=$("proof").files[0];
   if(!trackingToken){m.textContent="Buat pesanan demo dulu ya.";m.className="msg err";btn.disabled=false;return}
   if(!f){m.textContent="Belum ada file bukti yang dipilih demo. Pilih gambar bukti bayar dulu.";m.className="msg err";btn.disabled=false;return}
+  if(!["image/png","image/jpeg","image/webp"].includes(f.type)||f.size>2*1024*1024){m.textContent="File bukti demo harus PNG, JPG, atau WebP dan maksimal 2 MB.";m.className="msg err";btn.disabled=false;return}
   const form=new FormData();form.append("proof",f);form.append("trackingToken",trackingToken);
   try{
     const data=await api("/api/proof",{method:"POST",body:form});
@@ -474,7 +493,7 @@ th,td{text-align:left;padding:10px 8px;border-top:1px solid rgba(20,22,28,.15);v
   <div class="row"><button type="button" class="buy" id="saveSettings">Simpan pengaturan demo</button></div>
   <p class="msg" id="settingsMsg" role="status"></p>
   <div class="row"><button type="button" class="ghost" id="revokeSessions">Cabut semua sesi admin demo</button></div>
-  <p class="small">Cabut semua sesi sebelum mengganti password admin demo, atau naikkan versi password di environment. Sesi tidak menyimpan hash password.</p>
+  <p class="small">Mengganti password admin demo otomatis menggugurkan sesi lama. Tombol ini untuk mencabut semua sesi sekarang juga. Sesi tidak menyimpan password.</p>
 </section>
 <section id="stagingBox">
   <p class="kicker">Staging demo</p>
@@ -492,6 +511,8 @@ th,td{text-align:left;padding:10px 8px;border-top:1px solid rgba(20,22,28,.15);v
 const $=id=>document.getElementById(id);
 const money=n=>"Rp"+Number(n).toLocaleString("id-ID");
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const STATE_LABELS={awaiting_payment:"menunggu pembayaran",awaiting_verification:"menunggu verifikasi admin",proof_rejected:"bukti ditolak admin",verified_queued:"terverifikasi, antre kirim",delivered:"terkirim",expired:"kedaluwarsa",cancelled:"dibatalkan",refund_pending:"refund diajukan",refunded:"refund selesai"};
+const stateLabel=st=>STATE_LABELS[st]||"status tidak dikenal";
 const STAGING_ENABLED=${stagingEnabled ? "true" : "false"};
 function csrfToken(){const m=document.cookie.match(/(?:^|; )tera_csrf=([^;]*)/)||document.cookie.match(/(?:^|; )tera_login_csrf=([^;]*)/);return m?decodeURIComponent(m[1]):""}
 async function api(path,opts){
@@ -516,8 +537,8 @@ function renderOrders(orders){
   box.innerHTML=orders.map(o=>{
     const items=o.items.map(i=>esc(i.name)+" x"+Number(i.qty)).join(", ");
     const proof=o.proofPath?'<a href="'+esc(o.proofPath)+'" target="_blank" rel="noopener">Lihat bukti demo</a>'+(o.proofReviewed?" (sudah ditandai diperiksa)":" (belum ditandai diperiksa)"):"Belum ada bukti";
-    const history=o.history.map(h=>h.to).join(" lalu ");
-    return "<div class='panel'><h3>"+esc(o.code)+" demo, "+esc(o.state)+"</h3>"
+    const history=o.history.map(h=>stateLabel(h.to)).join(" lalu ");
+    return "<div class='panel'><h3>"+esc(o.code)+" demo, "+esc(stateLabel(o.state))+"</h3>"
       +"<p>Username terkunci: <strong>"+esc(o.username)+"</strong><br>Item: "+items+"<br>Total nominal unik: <strong>"+money(o.total)+" demo</strong> (unik tambah "+money(o.uniqueNominal)+")<br>Voucher: "+esc(o.voucherCode||"tidak ada")+"<br>Bukti versi "+Number(o.proofVersion||0)+": "+proof+"</p>"
       +"<p class='small'>Riwayat status: "+esc(history)+"</p>"
       +(o.state==="awaiting_verification"?"<div class='check'>"
@@ -536,9 +557,13 @@ function renderOrders(orders){
       +"</div>"
 
   }).join("");
-  const act=async(path,body)=>{
-    try{await api(path,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body||{})});msg("adminMsg","Berhasil demo.",true);refresh()}
-    catch(e){msg("adminMsg",e.message,false)}
+  let acting=false;
+  const act=async(path,body,btn)=>{
+    if(acting)return;acting=true;
+    const buttons=[...box.querySelectorAll("button")];buttons.forEach(b=>b.disabled=true);
+    try{await api(path,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body||{})});msg("adminMsg","Berhasil demo.",true);await refresh()}
+    catch(e){msg("adminMsg",e.message,false);buttons.forEach(b=>b.disabled=false)}
+    finally{acting=false}
   };
   box.querySelectorAll("[data-verify]").forEach(b=>b.addEventListener("click",()=>act("/api/admin/orders/"+b.dataset.verify+"/verify",{checklist:{
     nominalCocok:$("chk-nominal-"+b.dataset.verify).checked,
@@ -551,6 +576,11 @@ function renderOrders(orders){
   box.querySelectorAll("[data-reviewed]").forEach(b=>b.addEventListener("click",()=>act("/api/admin/orders/"+b.dataset.reviewed+"/proof-reviewed")));
   box.querySelectorAll("[data-reject]").forEach(b=>b.addEventListener("click",()=>act("/api/admin/orders/"+b.dataset.reject+"/proof-reject")));
   box.querySelectorAll("[data-refundcancel]").forEach(b=>b.addEventListener("click",()=>act("/api/admin/orders/"+b.dataset.refundcancel+"/refund-cancel")));
+}
+function localDateTimeValue(ms){
+  if(!ms)return "";
+  const d=new Date(ms);const pad=n=>String(n).padStart(2,"0");
+  return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate())+"T"+pad(d.getHours())+":"+pad(d.getMinutes());
 }
 const SETTING_FIELDS=[
   ["voucherDemoAmount","Nilai voucher demo bawaan"],
@@ -568,16 +598,18 @@ function renderSettings(s){
     +"<label for='set-tier-besar'>Hadiah gacha tier besar demo</label><input type='number' id='set-tier-besar' value='"+esc(s.gachaTierAmounts.besar)+"'>"
     +"<label for='set-flashSaleItemId'>Item flash sale demo, id item</label><input type='text' id='set-flashSaleItemId' value='"+esc(s.flashSaleItemId)+"'>"
     +"<label for='set-flashSalePrice'>Harga flash sale demo</label><input type='number' id='set-flashSalePrice' value='"+esc(s.flashSalePrice)+"'>"
-    +"<label for='set-flashSaleStartsAt'>Flash sale demo mulai</label><input type='datetime-local' id='set-flashSaleStartsAt' value='"+esc(s.flashSaleStartsAt?new Date(s.flashSaleStartsAt).toISOString().slice(0,16):"")+"'>"
-    +"<label for='set-flashSaleEndsAt'>Flash sale demo selesai</label><input type='datetime-local' id='set-flashSaleEndsAt' value='"+esc(s.flashSaleEndsAt?new Date(s.flashSaleEndsAt).toISOString().slice(0,16):"")+"'>"
+    +"<label for='set-flashSaleStartsAt'>Flash sale demo mulai, waktu perangkat admin</label><input type='datetime-local' id='set-flashSaleStartsAt' value='"+esc(localDateTimeValue(s.flashSaleStartsAt))+"'>"
+    +"<label for='set-flashSaleEndsAt'>Flash sale demo selesai, waktu perangkat admin</label><input type='datetime-local' id='set-flashSaleEndsAt' value='"+esc(localDateTimeValue(s.flashSaleEndsAt))+"'>"
+    +"<p class='small'>Waktu flash sale demo dibaca dan ditampilkan dalam zona waktu perangkat admin ini, lalu disimpan server sebagai waktu mutlak. Cek zona waktu perangkat sebelum menyimpan.</p>"
     +"<label><input type='checkbox' id='set-flashSaleEnabled' "+(s.flashSaleEnabled?"checked":"")+"> Flash sale demo aktif</label>"
     +"<p class='small'>Mengganti kode mencabut kode demo lama, mengganti nilai atau minimum menyegarkan kode yang sama hanya bila belum pernah dipakai.</p>";
 }
 $("saveSettings").addEventListener("click",async()=>{
+  const btn=$("saveSettings");if(btn.disabled)return;btn.disabled=true;
   const patch={operatingHoursText:$("set-operatingHoursText").value,voucherDemoCode:$("set-voucherDemoCode").value,gachaTierAmounts:{kecil:Number($("set-tier-kecil").value),sedang:Number($("set-tier-sedang").value),besar:Number($("set-tier-besar").value)},flashSaleEnabled:$("set-flashSaleEnabled").checked,flashSaleItemId:$("set-flashSaleItemId").value.trim(),flashSalePrice:Number($("set-flashSalePrice").value),flashSaleStartsAt:$("set-flashSaleStartsAt").value?new Date($("set-flashSaleStartsAt").value).getTime():0,flashSaleEndsAt:$("set-flashSaleEndsAt").value?new Date($("set-flashSaleEndsAt").value).getTime():0};
   SETTING_FIELDS.forEach(([key])=>{patch[key]=Number($("set-"+key).value)});
   try{await api("/api/admin/settings",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(patch)});msg("settingsMsg","Pengaturan demo tersimpan.",true)}
-  catch(e){msg("settingsMsg",e.message,false)}
+  catch(e){msg("settingsMsg",e.message,false)}finally{btn.disabled=false}
 });
 $("revokeSessions").addEventListener("click",async()=>{
   if(!confirm("Cabut semua sesi admin demo? Semua admin harus masuk lagi."))return;
@@ -585,8 +617,9 @@ $("revokeSessions").addEventListener("click",async()=>{
   catch(e){msg("settingsMsg",e.message,false)}
 });
 $("loginBtn").addEventListener("click",async()=>{
+  const btn=$("loginBtn");if(btn.disabled)return;btn.disabled=true;
   try{await api("/api/admin/login",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({password:$("password").value})});msg("loginMsg","Masuk demo berhasil.",true);refresh()}
-  catch(e){msg("loginMsg",e.message,false)}
+  catch(e){msg("loginMsg",e.message,false)}finally{btn.disabled=false}
 });
 $("logoutBtn").addEventListener("click",async()=>{
   await api("/api/admin/logout",{method:"POST"});refresh();
@@ -598,7 +631,7 @@ $("advanceBtn").addEventListener("click",async()=>{
 });
 $("resetBtn").addEventListener("click",async()=>{
   if(!confirm("Reset semua data staging demo? Pesanan, bukti, voucher, dan sesi demo terhapus."))return;
-  try{await api("/api/admin/staging/reset",{method:"POST"});msg("stagingMsg","Data demo direset. Sesi ikut putus, masuk lagi ya.",true);refresh()}
+  try{await api("/api/admin/staging/reset",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({confirm:"reset-data-demo"})});msg("stagingMsg","Data demo direset. Sesi ikut putus, masuk lagi ya.",true);refresh()}
   catch(e){msg("stagingMsg",e.message,false)}
 });
 if(!STAGING_ENABLED)$("stagingBox").hidden=true;
