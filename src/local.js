@@ -10,9 +10,20 @@ const store = new Store(mapKv(), {
 });
 const port = Number(process.env.PORT || 8787);
 
+const maxBodyBytes = 2 * 1024 * 1024 + 65536;
 createServer(async (req, res) => {
   const chunks = [];
-  for await (const chunk of req) chunks.push(chunk);
+  let total = 0;
+  for await (const chunk of req) {
+    total += chunk.length;
+    if (total > maxBodyBytes) {
+      res.writeHead(413, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+      res.end(JSON.stringify({ code: "body_terlalu_besar", message: "Isi permintaan demo terlalu besar." }));
+      req.destroy();
+      return;
+    }
+    chunks.push(chunk);
+  }
   const body = Buffer.concat(chunks);
   const request = new Request(`http://127.0.0.1:${port}${req.url}`, {
     method: req.method,

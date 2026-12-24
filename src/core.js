@@ -6,6 +6,7 @@
 export const ORDER_STATES = [
   "awaiting_payment",      // dibuat, stok tereservasi, menunggu bayar
   "awaiting_verification", // bukti terkirim, menunggu verifikasi admin, belum lunas
+  "proof_rejected",        // bukti ditolak admin, pembeli boleh upload ulang dalam batas total
   "verified_queued",       // terverifikasi tiga cocok, antre kirim FIFO
   "delivered",             // item terkirim manual
   "expired",               // lewat batas bayar
@@ -17,9 +18,10 @@ export const ORDER_STATES = [
 // Transisi yang sah. Di luar ini server menolak.
 export const TRANSITIONS = {
   awaiting_payment: ["awaiting_verification", "expired", "cancelled"],
-  awaiting_verification: ["verified_queued", "cancelled", "expired"],
+  awaiting_verification: ["verified_queued", "cancelled", "expired", "proof_rejected"],
+  proof_rejected: ["awaiting_verification", "cancelled", "expired"],
   verified_queued: ["delivered", "refund_pending"],
-  refund_pending: ["refunded"],
+  refund_pending: ["refunded", "verified_queued"],
   delivered: [],
   expired: [],
   cancelled: [],
@@ -46,6 +48,10 @@ const DEMO_SETTINGS = {
   flashSaleStartsAt: 0,
   flashSaleEndsAt: 0,
 };
+
+export const NOMINAL_QUARANTINE_MS = 24 * 3600 * 1000;
+export const IDEMPOTENCY_TTL_MS = 24 * 3600 * 1000;
+export const GACHA_NETWORK_DAILY_MAX = 3;
 
 const DEMO_CATALOG = [
   { id: "a1", map: "Map A", name: "Item unggulan map A demo", price: 25000, stock: 5, active: true },
@@ -103,6 +109,24 @@ export class Store {
     this.rng = opts.rng || Math.random; // bisa disuntik di tes untuk tier gacha
     this.adminPassword = opts.adminPassword || "";
     this.stagingEnabled = opts.stagingEnabled === true;
+    this.txDepth = 0;
+  }
+
+  // Tulis kritis atomik: adapter boleh menyediakan transaction(), kalau
+  // tidak, snapshot seluruh KV dan rollback saat gagal. Di Durable Object
+  // adapter SQLite memakai BEGIN IMMEDIATE, jadi multi-tulis tidak setengah.
+  tx(fn) {
+    if (this.txDepth > 0) return fn();
+    this.txDepth += 1;
+    try {
+      if (typeof this.kv.transaction === "function") return this.kv.transaction(fn);
+      const snapshot = this.kv.list("");
+      try { return fn(); } catch (err) {
+        for (const [key] of this.kv.list("")) this.kv.del(key);
+        for (const [key, value] of snapshot) this.kv.put(key, value);
+        throw err;
+      }
+    } finally { this.txDepth -= 1; }
   }
 
   // ---------- penyimpanan ----------
@@ -130,10 +154,13 @@ export class Store {
 
   settings() {
     this.seedIfNeeded();
-    return this.get("settings");
+    return { ...DEMO_SETTINGS, ...this.get("settings") };
   }
 
   updateSettings(patch) {
+    return this.tx(() => this.updateSettingsInner(patch));
+  }
+  updateSettingsInner(patch) {
     if (!patch || typeof patch !== "object" || Array.isArray(patch)) throw new StoreError("pengaturan_tidak_sah", "Pengaturan demo tidak sah.");
     const next = { ...this.settings() };
     for (const key of Object.keys(DEMO_SETTINGS)) if (key in patch) next[key] = patch[key];
@@ -148,7 +175,8 @@ export class Store {
     next.voucherDemoCode = String(next.voucherDemoCode).toUpperCase();
     const tiers = next.gachaTierAmounts || {};
     next.gachaTierAmounts = { kecil: intIn(tiers.kecil,0,10000000,"Hadiah gacha kecil"), sedang: intIn(tiers.sedang,0,10000000,"Hadiah gacha sedang"), besar: intIn(tiers.besar,0,10000000,"Hadiah gacha besar") };
-    next.operatingHoursText = String(next.operatingHoursText ?? "").slice(0, 160);
+    next.operatingHoursText = String(next.operatingHoursText ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 160);
+    if (!next.operatingHoursText) throw new StoreError("pengaturan_tidak_sah", "Jam operasional demo tidak boleh kosong.");
     next.flashSaleEnabled = next.flashSaleEnabled === true;
     next.flashSaleItemId = String(next.flashSaleItemId ?? "");
     next.flashSalePrice = intIn(next.flashSalePrice, 0, 100000000, "Harga flash sale");
@@ -157,7 +185,22 @@ export class Store {
     if (next.flashSaleEnabled && (!this.item(next.flashSaleItemId) || next.flashSalePrice <= 0 || next.flashSaleEndsAt <= next.flashSaleStartsAt)) {
       throw new StoreError("flash_sale_tidak_sah", "Flash sale demo butuh item yang ada, harga di atas nol, dan waktu selesai sesudah mulai.");
     }
+    const before = this.settings();
     this.put("settings", next);
+    // Kode voucher demo lama dicabut saat kode, nilai, atau minimum berubah.
+    // Record yang sedang terkunci order ditandai supaya tidak hidup lagi
+    // sesudah order itu selesai, bukan diam-diam tetap bisa dipakai.
+    if (before.voucherDemoCode !== next.voucherDemoCode || before.voucherDemoAmount !== next.voucherDemoAmount || before.voucherMinSpend !== next.voucherMinSpend) {
+      const old = this.get("voucher:" + String(before.voucherDemoCode).toUpperCase());
+      if (old && old.demo && old.source !== "gacha") {
+        if (old.lockedByOrder && !old.used) { old.revoked = true; this.put("voucher:" + old.code, old); }
+        else this.del("voucher:" + old.code);
+      }
+      if (before.voucherDemoCode === next.voucherDemoCode) {
+        const cur = this.get("voucher:" + next.voucherDemoCode);
+        if (cur && cur.demo && cur.source !== "gacha" && !cur.lockedByOrder) this.del("voucher:" + next.voucherDemoCode);
+      }
+    }
     return next;
   }
   effectivePrice(item) {
@@ -179,6 +222,9 @@ export class Store {
   item(id) { return this.get("item:" + id); }
 
   updateItem(id, patch) {
+    return this.tx(() => this.updateItemInner(id, patch));
+  }
+  updateItemInner(id, patch) {
     this.seedIfNeeded();
     const item = this.item(id);
     if (!item) throw new StoreError("item_tidak_ada", "Item demo tidak ketemu.", 404);
@@ -198,17 +244,34 @@ export class Store {
   // nominal unik lepas, voucher yang terkunci dilepas.
   sweepExpired() {
     const now = this.now();
-    for (const order of this.list("order:")) {
-      if (order.state === "awaiting_payment" && now > order.expiresAt) {
-        this.releaseReservation(order);
-        this.transition(order, "expired", "system", "Lewat batas bayar demo, stok dan nominal unik dilepas.");
-        this.put("order:" + order.id, order);
-      } else if (order.state === "awaiting_verification" && order.verificationExpiresAt && now > order.verificationExpiresAt) {
-        this.releaseReservation(order);
-        this.transition(order, "expired", "system", "Batas verifikasi demo lewat tanpa keputusan admin, stok, voucher, dan nominal unik dilepas. Bukti yang sudah masuk tidak otomatis lunas, hubungi admin demo.");
-        this.put("order:" + order.id, order);
-      }
+    for (const stale of this.list("order:")) {
+      const duePayment = stale.state === "awaiting_payment" && now > stale.expiresAt;
+      const dueVerify = (stale.state === "awaiting_verification" || stale.state === "proof_rejected") && stale.verificationExpiresAt && now > stale.verificationExpiresAt;
+      if (!duePayment && !dueVerify) continue;
+      this.tx(() => {
+        const order = this.get("order:" + stale.id);
+        if (!order) return;
+        if (order.state === "awaiting_payment" && now > order.expiresAt) {
+          this.releaseReservation(order);
+          this.transition(order, "expired", "system", "Lewat batas bayar demo, stok dan nominal unik dilepas.");
+          this.put("order:" + order.id, order);
+        } else if ((order.state === "awaiting_verification" || order.state === "proof_rejected") && order.verificationExpiresAt && now > order.verificationExpiresAt) {
+          this.releaseReservation(order);
+          this.transition(order, "expired", "system", "Batas total verifikasi demo lewat tanpa keputusan admin, stok, voucher, dan nominal unik dilepas. Upload ulang tidak memperpanjang batas ini. Bukti yang sudah masuk tidak otomatis lunas, hubungi admin demo.");
+          this.put("order:" + order.id, order);
+        }
+      });
     }
+    for (const [key, raw] of this.kv.list("idem:")) {
+      const rec = JSON.parse(raw);
+      if (rec.expiresAt && now > rec.expiresAt) this.del(key);
+    }
+  }
+
+  quarantineNominal(order) {
+    // Total yang sama tidak dipakai ulang selama jendela aman, supaya
+    // transfer lama tidak tertukar dengan pesanan baru bernominal sama.
+    this.put("nominal:total:" + order.total, { until: this.now() + NOMINAL_QUARANTINE_MS, orderId: order.id });
   }
 
   releaseReservation(order) {
@@ -236,6 +299,7 @@ export class Store {
     }
     order.history.push({ from: order.state, to, actor, note: note || "", at: this.now() });
     order.state = to;
+    if (["expired", "cancelled", "refunded", "delivered"].includes(to)) this.quarantineNominal(order);
   }
 
   // ---------- voucher ----------
@@ -244,9 +308,16 @@ export class Store {
   findVoucher(code) {
     const normalized = String(code ?? "").trim().toUpperCase();
     if (!normalized) return null;
-    const stored = this.get("voucher:" + normalized);
-    if (stored) return stored;
     const s = this.settings();
+    const stored = this.get("voucher:" + normalized);
+    if (stored) {
+      if (stored.revoked) return null;
+      if (stored.demo && stored.source !== "gacha" && (normalized !== String(s.voucherDemoCode).toUpperCase() || stored.amount !== s.voucherDemoAmount || (stored.minSpend || 0) !== s.voucherMinSpend)) {
+        if (!stored.lockedByOrder) this.del("voucher:" + normalized);
+        return null;
+      }
+      return stored;
+    }
     if (normalized === String(s.voucherDemoCode).toUpperCase()) {
       const voucher = {
         code: normalized, amount: s.voucherDemoAmount, minSpend: s.voucherMinSpend,
@@ -278,112 +349,116 @@ export class Store {
   // nominal unik semua dihitung ulang di server. Satu voucher saja:
   // kalau browser mengirim lebih dari satu kode, ditolak.
   async checkout({ items, username, voucherCodes, idempotencyKey }) {
-    // Token dan hash dibuat sebelum bagian kritis. Sesudah ini tidak ada
-    // await sampai reservasi tertulis, jadi request lain di Durable
-    // Object yang sama tidak bisa menyela cek stok dan nominal unik.
+    // Semua await hash selesai sebelum bagian kritis. Sesudah ini satu
+    // transaksi sinkron, jadi request lain tidak menyela cek dan tulis.
     const orderId = "ord_" + randomHex(8);
-    const trackingToken = randomHex(24);
-    const trackingHash = await sha256Hex(trackingToken);
     const idemKey = String(idempotencyKey ?? "").trim();
     let idemHash = null;
+    let trackingToken = randomHex(24);
     if (idemKey) {
       if (!/^[A-Za-z0-9_-]{16,128}$/.test(idemKey)) throw new StoreError("idempotency_tidak_sah", "Kunci checkout demo tidak sah, muat ulang halaman ya.");
       idemHash = await sha256Hex("idem:" + idemKey);
+      // Token tracking diturunkan dari kunci idempotency, server hanya
+      // menyimpan hash-nya. Replay dengan kunci yang sama bisa menerima
+      // token yang sama tanpa token plaintext tersimpan di record.
+      trackingToken = (await sha256Hex("tracking:" + idemKey)).slice(0, 48);
     }
+    const trackingHash = await sha256Hex(trackingToken);
+    const codesRaw = (Array.isArray(voucherCodes) ? voucherCodes : [voucherCodes])
+      .map((c) => String(c ?? "").trim().toUpperCase()).filter(Boolean);
+    const payloadHash = await sha256Hex(JSON.stringify({
+      items: Array.isArray(items) ? items.map((e) => [String(e?.id ?? ""), Number(e?.qty)]).sort() : items,
+      username: normalizeUsername(username), voucherCodes: codesRaw,
+    }));
     this.seedIfNeeded();
-    if (idemHash) {
-      const prior = this.get("idem:" + idemHash);
-      if (prior) { const old = this.get("order:" + prior.orderId); if (old) return { order: publicOrder(old), trackingToken: prior.trackingToken, idempotentReplay: true }; }
-    }
-    this.sweepExpired();
-    const codes = (Array.isArray(voucherCodes) ? voucherCodes : [voucherCodes])
-      .map((c) => String(c ?? "").trim()).filter(Boolean);
-    if (codes.length > 1) {
-      throw new StoreError("voucher_stack", "Satu voucher saja per pesanan, tidak bisa ditumpuk demo.");
-    }
-    const usernameClean = cleanUsername(username);
-    if (!Array.isArray(items) || items.length === 0) {
-      throw new StoreError("cart_kosong", "Cart masih kosong demo, tambah item dulu ya.");
-    }
-    if (items.length > 50) throw new StoreError("cart_terlalu_banyak", "Cart demo maksimal 50 baris, gabungkan item yang sama ya.");
-    const merged = new Map();
-    for (const entry of items) {
-      const id = String(entry?.id ?? "");
-      const qty = Number(entry?.qty);
-      if (!Number.isInteger(qty) || qty < 1 || qty > 99) throw new StoreError("qty_tidak_sah", "Jumlah item demo harus 1 sampai 99.");
-      merged.set(id, (merged.get(id) || 0) + qty);
-    }
-    if (merged.size > 20) throw new StoreError("cart_terlalu_banyak", "Cart demo maksimal 20 item berbeda.");
-    const lines = [];
-    let subtotal = 0;
-    for (const [id, qty] of merged) {
-      const item = this.item(id);
-      if (!item || !item.active) throw new StoreError("item_tidak_ada", "Ada item demo di cart yang sudah tidak tersedia. Muat ulang katalog ya.");
-      if (qty > 99) throw new StoreError("qty_tidak_sah", "Jumlah satu item demo maksimal 99.");
-      if (qty > item.stock) {
-        throw new StoreError("stok_kurang", `Stok demo ${item.name} tidak cukup untuk ${qty} item. Harga dan stok dicek ulang di server.`);
+    this.sweepExpired(); // sweep dulu, replay tidak membaca state basi
+    return this.tx(() => {
+      if (idemHash) {
+        const prior = this.get("idem:" + idemHash);
+        if (prior && prior.expiresAt && this.now() <= prior.expiresAt) {
+          if (prior.payloadHash !== payloadHash) {
+            throw new StoreError("idempotency_payload_beda", "Kunci checkout demo sudah dipakai untuk isi pesanan yang berbeda. Muat ulang halaman untuk pesanan baru ya.", 409);
+          }
+          const old = this.get("order:" + prior.orderId);
+          if (old) return { order: publicOrder(old), trackingToken, idempotentReplay: true };
+        }
+        if (prior) this.del("idem:" + idemHash);
       }
-      const price = this.effectivePrice(item);
-      lines.push({ id: item.id, name: item.name, map: item.map, price, qty });
-      subtotal += price * qty;
-    }
-
-    let discount = 0;
-    let voucher = null;
-    if (codes.length === 1) {
-      voucher = this.validateVoucher(codes[0], subtotal, normalizeUsername(usernameClean));
-      discount = Math.min(voucher.amount, subtotal);
-    }
-
-    const s = this.settings();
-    const usedUniques = new Set(
-      this.list("order:")
-        .filter((o) => o.state === "awaiting_payment" || o.state === "awaiting_verification")
-        .map((o) => o.uniqueNominal)
-    );
-    let unique = null;
-    for (let n = 1; n <= s.uniqueNominalMax; n++) {
-      if (!usedUniques.has(n)) { unique = n; break; }
-    }
-    if (unique === null) {
-      throw new StoreError("nominal_unik_penuh", "Slot nominal unik demo sedang penuh. Coba lagi sebentar lagi ya.", 409);
-    }
-
-    const now = this.now();
-    const order = {
-      id: orderId,
-      code: "TERA-" + orderId.slice(4, 10).toUpperCase(),
-      username: usernameClean,
-      usernameNorm: normalizeUsername(usernameClean),
-      items: lines,
-      subtotal,
-      discount,
-      voucherCode: voucher ? voucher.code : null,
-      uniqueNominal: unique,
-      total: subtotal - discount + unique,
-      state: "awaiting_payment",
-      createdAt: now,
-      expiresAt: now + s.paymentMinutes * 60 * 1000,
-      verifiedAt: null,
-      deliveredAt: null,
-      proofId: null, proofHash: null, proofVersion: 0, proofReviewedHash: null, verificationExpiresAt: null,
-      trackingHash,
-      history: [{ from: null, to: "awaiting_payment", actor: "buyer", note: "Pesanan demo dibuat, stok tereservasi.", at: now }],
-      demo: true,
-    };
-    for (const line of lines) {
-      const item = this.item(line.id);
-      item.stock -= line.qty;
-      this.put("item:" + item.id, item);
-    }
-    if (voucher) {
-      voucher.lockedByOrder = orderId;
-      this.put("voucher:" + voucher.code, voucher);
-    }
-    this.put("order:" + orderId, order);
-    this.put("tracking:" + order.trackingHash, orderId);
-    if (idemHash) this.put("idem:" + idemHash, { orderId, trackingToken, at: now });
-    return { order: publicOrder(order), trackingToken };
+      const codes = codesRaw;
+      if (codes.length > 1) throw new StoreError("voucher_stack", "Satu voucher saja per pesanan, tidak bisa ditumpuk demo.");
+      const usernameClean = cleanUsername(username);
+      if (!Array.isArray(items) || items.length === 0) throw new StoreError("cart_kosong", "Cart masih kosong demo, tambah item dulu ya.");
+      if (items.length > 50) throw new StoreError("cart_terlalu_banyak", "Cart demo maksimal 50 baris, gabungkan item yang sama ya.");
+      const merged = new Map();
+      for (const entry of items) {
+        const id = String(entry?.id ?? "");
+        const qty = Number(entry?.qty);
+        if (!Number.isInteger(qty) || qty < 1 || qty > 99) throw new StoreError("qty_tidak_sah", "Jumlah item demo harus 1 sampai 99.");
+        merged.set(id, (merged.get(id) || 0) + qty);
+      }
+      if (merged.size > 20) throw new StoreError("cart_terlalu_banyak", "Cart demo maksimal 20 item berbeda.");
+      const lines = [];
+      let subtotal = 0;
+      for (const [id, qty] of merged) {
+        const item = this.item(id);
+        if (!item || !item.active) throw new StoreError("item_tidak_ada", "Ada item demo di cart yang sudah tidak tersedia. Muat ulang katalog ya.");
+        if (qty > 99) throw new StoreError("qty_tidak_sah", "Jumlah satu item demo maksimal 99.");
+        if (qty > item.stock) throw new StoreError("stok_kurang", `Stok demo ${item.name} tidak cukup untuk ${qty} item. Harga dan stok dicek ulang di server.`);
+        const price = this.effectivePrice(item);
+        lines.push({ id: item.id, name: item.name, map: item.map, price, qty });
+        subtotal += price * qty;
+      }
+      let discount = 0;
+      let voucher = null;
+      if (codes.length === 1) {
+        voucher = this.validateVoucher(codes[0], subtotal, normalizeUsername(usernameClean));
+        discount = Math.min(voucher.amount, subtotal);
+      }
+      const st = this.settings();
+      const now = this.now();
+      const pending = this.list("order:").filter((o) => ["awaiting_payment", "awaiting_verification", "proof_rejected"].includes(o.state));
+      const usedUniques = new Set(pending.map((o) => o.uniqueNominal));
+      const pendingTotals = new Set(pending.map((o) => o.total));
+      let unique = null;
+      for (let n = 1; n <= st.uniqueNominalMax; n++) {
+        if (usedUniques.has(n)) continue;
+        const total = subtotal - discount + n;
+        if (pendingTotals.has(total)) continue;
+        const q = this.get("nominal:total:" + total);
+        if (q && now <= q.until) continue; // total sama masih karantina
+        unique = n; break;
+      }
+      if (unique === null) throw new StoreError("nominal_unik_penuh", "Slot nominal unik demo sedang penuh. Coba lagi sebentar lagi ya.", 409);
+      const order = {
+        id: orderId,
+        code: "TERA-" + orderId.slice(4, 10).toUpperCase(),
+        username: usernameClean,
+        usernameNorm: normalizeUsername(usernameClean),
+        items: lines, subtotal, discount,
+        voucherCode: voucher ? voucher.code : null,
+        uniqueNominal: unique,
+        total: subtotal - discount + unique,
+        state: "awaiting_payment",
+        createdAt: now,
+        expiresAt: now + st.paymentMinutes * 60 * 1000,
+        verifiedAt: null, deliveredAt: null,
+        proofId: null, proofHash: null, proofVersion: 0, proofReviewedHash: null,
+        firstProofAt: null, verificationExpiresAt: null,
+        trackingHash,
+        history: [{ from: null, to: "awaiting_payment", actor: "buyer", note: "Pesanan demo dibuat, stok tereservasi.", at: now }],
+        demo: true,
+      };
+      for (const line of lines) {
+        const item = this.item(line.id);
+        item.stock -= line.qty;
+        this.put("item:" + item.id, item);
+      }
+      if (voucher) { voucher.lockedByOrder = orderId; this.put("voucher:" + voucher.code, voucher); }
+      this.put("order:" + orderId, order);
+      this.put("tracking:" + order.trackingHash, orderId);
+      if (idemHash) this.put("idem:" + idemHash, { orderId, payloadHash, trackingHash, at: now, expiresAt: now + IDEMPOTENCY_TTL_MS });
+      return { order: publicOrder(order), trackingToken };
+    });
   }
 
   async orderByTrackingToken(token) {
@@ -410,53 +485,80 @@ export class Store {
 
   // ---------- bukti bayar ----------
   async uploadProof(token, { bytes, contentType }) {
-    const order = await this.orderByTrackingToken(token);
-    if (!order) throw new StoreError("tracking_tidak_ketemu", "Kode tracking demo tidak ketemu.", 404);
-    if (order.state === "expired") {
-      throw new StoreError("order_kedaluwarsa", "Pesanan demo sudah kedaluwarsa. Bukti telat tidak otomatis lunas, hubungi admin demo.", 409);
-    }
-    if (order.state !== "awaiting_payment" && order.state !== "awaiting_verification") {
-      throw new StoreError("upload_tidak_bisa", "Bukti demo tidak bisa diupload pada status pesanan ini.", 409);
-    }
-    if (!bytes || bytes.length === 0) {
-      throw new StoreError("bukti_kosong", "Belum ada file bukti yang dipilih demo. Pilih gambar bukti bayar dulu.");
-    }
-    if (bytes.length > 2 * 1024 * 1024) {
-      throw new StoreError("bukti_terlalu_besar", "File bukti demo maksimal 2 MB.");
-    }
-    if (order.proofReviewedHash && order.proofReviewedHash === order.proofHash) {
-      throw new StoreError("bukti_terkunci", "Bukti demo sudah diperiksa admin dan terkunci. Penggantian harus lewat admin demo.", 409);
-    }
+    const found = await this.orderByTrackingToken(token);
+    if (!found) throw new StoreError("tracking_tidak_ketemu", "Kode tracking demo tidak ketemu.", 404);
+    if (!bytes || bytes.length === 0) throw new StoreError("bukti_kosong", "Belum ada file bukti yang dipilih demo. Pilih gambar bukti bayar dulu.");
+    if (bytes.length > 2 * 1024 * 1024) throw new StoreError("bukti_terlalu_besar", "File bukti demo maksimal 2 MB.");
     const kind = sniffImage(bytes);
-    if (!kind) {
-      throw new StoreError("bukti_tipe_salah", "File bukti demo harus gambar PNG, JPG, atau WebP.");
-    }
+    if (!kind) throw new StoreError("bukti_tipe_salah", "File bukti demo harus gambar PNG, JPG, atau WebP.");
     const proofId = "prf_" + randomHex(16);
     const proofHash = await sha256Hex(bytesToBase64(bytes));
-    this.put("proof:" + proofId, {
-      id: proofId, orderId: order.id, contentType: kind, hash: proofHash,
-      version: (order.proofVersion || 0) + 1,
-      base64: bytesToBase64(bytes), uploadedAt: this.now(), demo: true,
+    const base64 = bytesToBase64(bytes);
+    // Sesudah await hash, order dibaca ulang di dalam transaksi. Jadi
+    // admin yang menandai reviewed atau menolak bukti di tengah jalan
+    // tidak bisa disalip upload yang hash-nya sedang dihitung.
+    return this.tx(() => {
+      this.sweepExpired();
+      const order = this.get("order:" + found.id);
+      if (!order) throw new StoreError("tracking_tidak_ketemu", "Kode tracking demo tidak ketemu.", 404);
+      if (order.state === "expired") throw new StoreError("order_kedaluwarsa", "Pesanan demo sudah kedaluwarsa. Bukti telat tidak otomatis lunas, hubungi admin demo.", 409);
+      if (!["awaiting_payment", "awaiting_verification", "proof_rejected"].includes(order.state)) {
+        throw new StoreError("upload_tidak_bisa", "Bukti demo tidak bisa diupload pada status pesanan ini.", 409);
+      }
+      if (order.state === "awaiting_verification" && order.proofReviewedHash && order.proofReviewedHash === order.proofHash) {
+        throw new StoreError("bukti_terkunci", "Bukti demo sudah diperiksa admin dan terkunci. Penggantian harus lewat admin demo.", 409);
+      }
+      const now = this.now();
+      if (order.verificationExpiresAt && now > order.verificationExpiresAt) {
+        throw new StoreError("order_kedaluwarsa", "Batas total verifikasi demo sudah lewat. Bukti telat tidak otomatis lunas, hubungi admin demo.", 409);
+      }
+      const version = (order.proofVersion || 0) + 1;
+      this.put("proof:" + proofId, { id: proofId, orderId: order.id, contentType: kind, hash: proofHash, version, base64, uploadedAt: now, demo: true });
+      order.proofId = proofId;
+      order.proofHash = proofHash;
+      order.proofVersion = version;
+      order.proofReviewedHash = null;
+      if (!order.firstProofAt) {
+        // Batas total dikunci sejak upload pertama. Upload ulang, termasuk
+        // sesudah bukti ditolak, tidak pernah memperpanjangnya.
+        order.firstProofAt = now;
+        order.verificationExpiresAt = now + this.settings().verificationMinutes * 60 * 1000;
+      }
+      if (order.state === "awaiting_payment" || order.state === "proof_rejected") {
+        this.transition(order, "awaiting_verification", "buyer", "Bukti demo terkirim, menunggu verifikasi admin, belum lunas.");
+      }
+      this.put("order:" + order.id, order);
+      return publicOrder(order);
     });
-    order.proofId = proofId;
-    order.proofHash = proofHash;
-    order.proofVersion = (order.proofVersion || 0) + 1;
-    order.proofReviewedHash = null;
-    order.verificationExpiresAt = this.now() + this.settings().verificationMinutes * 60 * 1000;
-    if (order.state === "awaiting_payment") {
-      this.transition(order, "awaiting_verification", "buyer", "Bukti demo terkirim, menunggu verifikasi admin, belum lunas.");
-    }
-    this.put("order:" + order.id, order);
-    return publicOrder(order);
   }
 
   proof(proofId) { return this.get("proof:" + proofId); }
+  // Reviewed hanya dari aksi eksplisit admin, bukan efek membuka file bukti.
   markProofReviewed(proofId) {
-    const proof = this.proof(proofId);
-    if (!proof) return null;
-    const order = this.get("order:" + proof.orderId);
-    if (order && order.proofId === proofId) { order.proofReviewedHash = proof.hash; this.put("order:" + order.id, order); }
-    return proof;
+    return this.tx(() => {
+      const proof = this.proof(proofId);
+      if (!proof) return null;
+      const order = this.get("order:" + proof.orderId);
+      if (!order || order.proofId !== proofId) throw new StoreError("bukti_berubah", "Bukti demo sudah diganti, periksa versi terbaru dulu.", 409);
+      order.proofReviewedHash = proof.hash;
+      this.put("order:" + order.id, order);
+      return proof;
+    });
+  }
+  markOrderProofReviewed(id) {
+    const order = this.orderById(id);
+    if (!order.proofId) throw new StoreError("bukti_belum_ada", "Belum ada bukti demo untuk diperiksa.", 409);
+    this.markProofReviewed(order.proofId);
+    return this.orderById(id);
+  }
+  rejectProof(id, note) {
+    return this.tx(() => {
+      const order = this.orderById(id);
+      this.transition(order, "proof_rejected", "admin", String(note || "Bukti demo ditolak admin, upload ulang bukti yang jelas dalam batas total verifikasi.").slice(0, 200));
+      order.proofReviewedHash = null;
+      this.put("order:" + order.id, order);
+      return order;
+    });
   }
   rateLimit(bucket, identity, limit, windowMs) {
     const key = "rate:" + bucket + ":" + String(identity || "anon").slice(0, 80);
@@ -473,36 +575,58 @@ export class Store {
     this.seedIfNeeded();
     const given = await sha256Hex("tera-admin:" + String(password ?? ""));
     const expected = await sha256Hex("tera-admin:" + this.adminPassword);
-    if (!this.adminPassword || given !== expected) {
-      throw new StoreError("login_gagal", "Password admin demo salah.", 401);
-    }
+    if (!this.adminPassword || given !== expected) throw new StoreError("login_gagal", "Password admin demo salah.", 401);
     const token = randomHex(24);
+    const csrfToken = randomHex(24);
     const hash = await sha256Hex(token);
-    this.put("session:" + hash, {
+    const csrfHash = await sha256Hex(csrfToken);
+    this.tx(() => this.put("session:" + hash, {
       createdAt: this.now(),
       expiresAt: this.now() + this.settings().sessionHours * 3600 * 1000,
-    });
+      passwordHash: expected, csrfHash,
+    }));
+    this.lastCsrfToken = csrfToken;
     return token;
   }
 
-  async adminSession(token) {
-    if (!token) return false;
+  async adminSessionRecord(token) {
+    if (!token) return null;
     const hash = await sha256Hex(token);
     const session = this.get("session:" + hash);
-    if (!session) return false;
-    if (this.now() > session.expiresAt) { this.del("session:" + hash); return false; }
-    return true;
+    if (!session) return null;
+    if (this.now() > session.expiresAt) { this.del("session:" + hash); return null; }
+    // Sesi gugur bila password admin berubah sejak login.
+    const current = await sha256Hex("tera-admin:" + this.adminPassword);
+    if (!this.adminPassword || session.passwordHash !== current) { this.del("session:" + hash); return null; }
+    return { hash, session };
+  }
+  async adminSession(token) { return Boolean(await this.adminSessionRecord(token)); }
+  async adminCsrfValid(token, csrfToken) {
+    const rec = await this.adminSessionRecord(token);
+    if (!rec || !csrfToken || !rec.session.csrfHash) return false;
+    return (await sha256Hex(String(csrfToken))) === rec.session.csrfHash;
+  }
+  // Cek sesi sinkron di dalam transaksi mutasi, sesudah hash dihitung.
+  adminSessionAliveSync(sessionHash) {
+    const session = sessionHash ? this.get("session:" + sessionHash) : null;
+    return Boolean(session && this.now() <= session.expiresAt);
   }
 
   async adminLogout(token) {
     if (!token) return;
     const hash = await sha256Hex(token);
-    this.del("session:" + hash); // putus di server, token lama tidak bisa dipakai lagi
+    this.del("session:" + hash);
   }
 
   adminOrders() {
     this.sweepExpired();
-    return this.list("order:").sort((a, b) => a.createdAt - b.createdAt);
+    // Record mentah tidak keluar: tanpa trackingHash, proofHash, proofId,
+    // dan usernameNorm. Admin cukup menerima jalur bukti dan status review.
+    return this.list("order:").sort((a, b) => a.createdAt - b.createdAt).map((o) => ({
+      ...publicOrder(o),
+      proofPath: o.proofId ? "/api/admin/proof/" + o.proofId : null,
+      proofReviewed: Boolean(o.proofHash && o.proofReviewedHash === o.proofHash),
+    }));
   }
 
   orderById(id) {
@@ -514,7 +638,8 @@ export class Store {
 
   // Checklist tiga cocok: nominal unik, transaksi masuk asli, username.
   // Ketiganya wajib dicentang admin, server menolak kalau kurang.
-  verifyOrder(id, checklist) {
+  verifyOrder(...args) { return this.tx(() => this.verifyOrderInner(...args)); }
+  verifyOrderInner(id, checklist) {
     const order = this.orderById(id);
     const c = checklist || {};
     if (!c.nominalCocok || !c.transaksiMasuk || !c.usernameCocok) {
@@ -540,7 +665,8 @@ export class Store {
       .sort((a, b) => a.verifiedAt - b.verifiedAt || a.createdAt - b.createdAt);
   }
 
-  deliverOrder(id) {
+  deliverOrder(...args) { return this.tx(() => this.deliverOrderInner(...args)); }
+  deliverOrderInner(id) {
     const order = this.orderById(id);
     const queue = this.fifoQueue();
     if (order.state === "verified_queued" && queue[0] && queue[0].id !== order.id) {
@@ -552,7 +678,8 @@ export class Store {
     return order;
   }
 
-  cancelOrder(id, actor = "admin") {
+  cancelOrder(...args) { return this.tx(() => this.cancelOrderInner(...args)); }
+  cancelOrderInner(id, actor = "admin") {
     const order = this.orderById(id);
     this.transition(order, "cancelled", actor, "Dibatalkan demo sebelum terverifikasi, stok dilepas.");
     this.releaseReservation(order);
@@ -560,14 +687,16 @@ export class Store {
     return order;
   }
 
-  requestRefund(id) {
+  requestRefund(...args) { return this.tx(() => this.requestRefundInner(...args)); }
+  requestRefundInner(id) {
     const order = this.orderById(id);
     this.transition(order, "refund_pending", "admin", "Refund demo diajukan sesudah terverifikasi, sebelum terkirim.");
     this.put("order:" + order.id, order);
     return order;
   }
 
-  completeRefund(id) {
+  completeRefund(...args) { return this.tx(() => this.completeRefundInner(...args)); }
+  completeRefundInner(id) {
     const order = this.orderById(id);
     this.transition(order, "refunded", "admin", "Refund demo selesai diproses manual.");
     this.releaseReservation(order);
@@ -575,10 +704,20 @@ export class Store {
     return order;
   }
 
+  cancelRefund(id) {
+    return this.tx(() => {
+      const order = this.orderById(id);
+      this.transition(order, "verified_queued", "admin", "Pengajuan refund demo dibatalkan, pesanan kembali antre kirim FIFO.");
+      this.put("order:" + order.id, order);
+      return order;
+    });
+  }
+
   // ---------- gacha 7C ----------
   // Satu klaim per username Roblox dan per device per hari (Asia/Jakarta),
   // tanpa login pembeli. Tier ditentukan server: 80 kecil, 15 sedang, 5 besar.
-  claimGacha({ username, deviceId }) {
+  claimGacha(args) { return this.tx(() => this.claimGachaInner(args)); }
+  claimGachaInner({ username, deviceId, networkId }) {
     this.seedIfNeeded();
     const usernameClean = cleanUsername(username);
     if (!deviceId) throw new StoreError("device_tidak_ada", "Device demo tidak terbaca. Muat ulang halaman ya.");
@@ -586,6 +725,11 @@ export class Store {
     const usernameNorm = normalizeUsername(usernameClean);
     const byUser = this.get(`gacha:user:${day}:${usernameNorm}`);
     const byDevice = this.get(`gacha:device:${day}:${deviceId}`);
+    const networkKey = networkId ? `gacha:network:${day}:${String(networkId).slice(0, 80)}` : null;
+    const byNetwork = networkKey ? this.get(networkKey, { count: 0 }) : null;
+    if (byNetwork && byNetwork.count >= GACHA_NETWORK_DAILY_MAX) {
+      throw new StoreError("gacha_batas_jaringan", "Gacha demo dari jaringan ini sudah mencapai batas harian demo. Besok bisa putar lagi demo.", 409);
+    }
     if (byUser) {
       throw new StoreError("gacha_sudah_klaim_username", "Gacha demo hari ini sudah diklaim untuk username itu. Besok bisa putar lagi demo.", 409);
     }
@@ -611,14 +755,26 @@ export class Store {
     const claim = { day, usernameNorm, deviceId, code, tier, at: this.now() };
     this.put(`gacha:user:${day}:${usernameNorm}`, claim);
     this.put(`gacha:device:${day}:${deviceId}`, claim);
+    if (networkKey) this.put(networkKey, { count: byNetwork.count + 1, day });
     return { tier, amount, code, expiresAt: voucher.expiresAt, demo: true };
   }
 
   // ---------- staging ----------
   // Reset dan jalan pintas waktu hanya dipanggil sesudah sesi admin
   // terverifikasi di lapisan HTTP. Pengunjung biasa tidak punya jalurnya.
+  assertDemoData() {
+    const st = this.settings();
+    const nonDemoOrder = this.list("order:").some((o) => o.demo !== true);
+    if (st.demoLabel !== "demo" || nonDemoOrder) {
+      throw new StoreError("staging_data_bukan_demo", "Endpoint staging demo menolak jalan karena data bukan demo.", 409);
+    }
+  }
   stagingReset() {
-    for (const prefix of ["order:", "tracking:", "proof:", "voucher:", "gacha:", "session:", "item:", "idem:", "rate:"]) {
+    this.assertDemoData();
+    return this.tx(() => this.stagingResetInner());
+  }
+  stagingResetInner() {
+    for (const prefix of ["order:", "tracking:", "proof:", "voucher:", "gacha:", "session:", "item:", "idem:", "rate:", "nominal:"]) {
       for (const [key] of this.kv.list(prefix)) this.del(key);
     }
     this.del("seeded"); this.del("settings");
@@ -627,6 +783,7 @@ export class Store {
   }
 
   stagingAdvanceTime(ms) {
+    this.assertDemoData();
     const offset = this.get("staging:timeOffsetMs", 0) + Number(ms || 0);
     this.put("staging:timeOffsetMs", offset);
     this.sweepExpired();
@@ -688,5 +845,9 @@ export function mapKv() {
     put: (k, v) => map.set(k, v),
     del: (k) => map.delete(k),
     list: (prefix) => [...map.entries()].filter(([k]) => k.startsWith(prefix)),
+    transaction: (fn) => {
+      const snapshot = new Map(map);
+      try { return fn(); } catch (err) { map.clear(); for (const [k, v] of snapshot) map.set(k, v); throw err; }
+    },
   };
 }

@@ -54,10 +54,9 @@ label{font-weight:700;display:block;margin:14px 0 6px}
 input[type="text"],input[type="password"],input[type="number"]{width:100%;max-width:30rem;padding:13px 15px;border-radius:14px;border:1.5px solid rgba(0,0,0,.4);background:#fff;color:#14161c}
 input[type="file"]{max-width:100%;padding:10px 0}
 .msg{font-weight:700;margin:12px 0;min-height:1.5em}
-.err{color:#ffe9e5;font-weight:800}
-#keranjang .err{color:#8f1d16}
-.ok{color:#c8f169}
-#keranjang .ok{color:#005c3f}
+.err{color:#8f1d16;background:#ffffff;font-weight:800;border-radius:12px;padding:8px 12px}
+.ok{color:#ffffff;background:#14161c;font-weight:800;border-radius:12px;padding:8px 12px}
+.msg:empty{padding:0;background:transparent}
 .qris{border:2px dashed currentColor;border-radius:20px;padding:20px;text-align:center;max-width:22rem;margin:16px 0}
 .qris .box{width:150px;height:150px;margin:12px auto;border-radius:16px;background:repeating-conic-gradient(#14161c 0 25%,#fff 0 50%) 0 0/34px 34px;border:8px solid #fff;outline:1.5px solid rgba(0,0,0,.3)}
 .steps{list-style:none;padding:0;margin:16px 0;display:grid;gap:10px}
@@ -254,7 +253,17 @@ async function loadCatalog(){
     const f=ITEMS.find(i=>i.availability!=="habis")||ITEMS[0];
     if(f){$("featuredName").textContent=f.name+", "+f.map+" demo";$("featuredPrice").textContent=money(f.price)+" demo";$("featuredAdd").onclick=()=>addToCart(f.id)}
     renderCatalog();renderCart();
-  }catch(e){$("catalogMsg").textContent=e.message;$("catalogMsg").className="msg err"}
+  }catch(e){
+    // Katalog gagal bukan halaman mati: cart tetap bisa dilihat dan
+    // dibersihkan, hero tetap menjelaskan, ada tombol coba lagi.
+    $("featuredName").textContent="Katalog demo gagal dimuat, coba lagi ya.";
+    $("featuredPrice").textContent="";
+    $("featuredAdd").textContent="Coba muat katalog lagi";
+    $("featuredAdd").onclick=()=>loadCatalog();
+    $("catalog").innerHTML="<p>Katalog demo belum bisa dimuat. Cart kamu tetap tersimpan dan bisa dibersihkan di bawah.</p>";
+    $("catalogMsg").textContent=e.message;$("catalogMsg").className="msg err";
+    renderCart();
+  }
 }
 function renderCatalog(){
   const box=$("catalog");box.innerHTML="";
@@ -321,6 +330,9 @@ function setStep(state){
 $("createOrder").addEventListener("click",async()=>{
   const btn=$("createOrder");if(btn.disabled)return;btn.disabled=true;
   const m=$("checkoutMsg");m.textContent="";m.className="msg";
+  if(ITEMS.length===0){m.textContent="Katalog demo belum termuat, muat ulang katalog dulu sebelum checkout ya.";m.className="msg err";btn.disabled=false;return}
+  const stale=[...cart.keys()].filter(id=>!item(id));
+  if(stale.length){stale.forEach(id=>cart.delete(id));saveCart();renderCart();m.textContent="Item demo yang sudah tidak tersedia dibersihkan dari cart. Cek cart lagi lalu checkout ya.";m.className="msg err";btn.disabled=false;return}
   try{
     const data=await api("/api/checkout",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({
       items:[...cart].map(([id,qty])=>({id,qty})),
@@ -368,7 +380,7 @@ $("uploadProof").addEventListener("click",async()=>{
 $("trackBtn").addEventListener("click",async()=>{
   const m=$("trackMsg");
   try{
-    const data=await api("/api/tracking?token="+encodeURIComponent($("trackToken").value.trim()));
+    const data=await api("/api/tracking",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({token:$("trackToken").value.trim()})});
     setStep(data.order.state);
     m.textContent="Ketemu demo. Status pesananmu: "+data.order.stateLabel+".";m.className="msg ok";
     $("trackDetail").textContent="Pesanan "+data.order.code+" demo untuk username "+data.order.username+", total "+money(data.order.total)+" demo.";
@@ -460,7 +472,10 @@ const $=id=>document.getElementById(id);
 const money=n=>"Rp"+Number(n).toLocaleString("id-ID");
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const STAGING_ENABLED=${stagingEnabled ? "true" : "false"};
+function csrfToken(){const m=document.cookie.match(/(?:^|; )tera_csrf=([^;]*)/);return m?decodeURIComponent(m[1]):""}
 async function api(path,opts){
+  opts=opts||{};
+  if((opts.method||"GET")!=="GET"){opts.headers={...(opts.headers||{}),"x-csrf-token":csrfToken()}}
   const res=await fetch(path,opts);
   const data=await res.json().catch(()=>({}));
   if(!res.ok)throw new Error(data.message||"Ada yang gagal demo.");
@@ -479,7 +494,7 @@ function renderOrders(orders){
   if(orders.length===0){box.innerHTML="<p>Belum ada pesanan demo.</p>";return}
   box.innerHTML=orders.map(o=>{
     const items=o.items.map(i=>esc(i.name)+" x"+Number(i.qty)).join(", ");
-    const proof=o.proofId?'<a href="/api/admin/proof/'+o.proofId+'" target="_blank" rel="noopener">Lihat bukti demo</a>':"Belum ada bukti";
+    const proof=o.proofPath?'<a href="'+esc(o.proofPath)+'" target="_blank" rel="noopener">Lihat bukti demo</a>'+(o.proofReviewed?" (sudah ditandai diperiksa)":" (belum ditandai diperiksa)"):"Belum ada bukti";
     const history=o.history.map(h=>h.to).join(" lalu ");
     return "<div class='panel'><h3>"+esc(o.code)+" demo, "+esc(o.state)+"</h3>"
       +"<p>Username terkunci: <strong>"+esc(o.username)+"</strong><br>Item: "+items+"<br>Total nominal unik: <strong>"+money(o.total)+" demo</strong> (unik tambah "+money(o.uniqueNominal)+")<br>Voucher: "+esc(o.voucherCode||"tidak ada")+"<br>Bukti versi "+Number(o.proofVersion||0)+": "+proof+"</p>"
@@ -494,6 +509,9 @@ function renderOrders(orders){
       +"<button type='button' class='ghost' data-cancel='"+esc(o.id)+"'>Batalkan demo</button>"
       +"<button type='button' class='ghost' data-refund='"+esc(o.id)+"'>Ajukan refund demo</button>"
       +"<button type='button' class='ghost' data-refunded='"+esc(o.id)+"'>Refund selesai demo</button>"
+      +"<button type='button' class='ghost' data-reviewed='"+esc(o.id)+"'>Tandai bukti diperiksa demo</button>"
+      +"<button type='button' class='ghost' data-reject='"+esc(o.id)+"'>Tolak bukti demo</button>"
+      +"<button type='button' class='ghost' data-refundcancel='"+esc(o.id)+"'>Batalkan refund demo</button>"
       +"</div></div>";
   }).join("");
   const act=async(path,body)=>{
@@ -503,11 +521,14 @@ function renderOrders(orders){
   box.querySelectorAll("[data-verify]").forEach(b=>b.addEventListener("click",()=>act("/api/admin/orders/"+b.dataset.verify+"/verify",{checklist:{
     nominalCocok:$("chk-nominal-"+b.dataset.verify).checked,
     transaksiMasuk:$("chk-transaksi-"+b.dataset.verify).checked,
-    usernameCocok:$("chk-username-"+b.dataset.verify).checked,proofHash:(orders.find(o=>o.id===b.dataset.verify)||{}).proofHash}})));
+    usernameCocok:$("chk-username-"+b.dataset.verify).checked}})));
   box.querySelectorAll("[data-deliver]").forEach(b=>b.addEventListener("click",()=>act("/api/admin/orders/"+b.dataset.deliver+"/deliver")));
   box.querySelectorAll("[data-cancel]").forEach(b=>b.addEventListener("click",()=>act("/api/admin/orders/"+b.dataset.cancel+"/cancel")));
   box.querySelectorAll("[data-refund]").forEach(b=>b.addEventListener("click",()=>act("/api/admin/orders/"+b.dataset.refund+"/refund")));
   box.querySelectorAll("[data-refunded]").forEach(b=>b.addEventListener("click",()=>act("/api/admin/orders/"+b.dataset.refunded+"/refunded")));
+  box.querySelectorAll("[data-reviewed]").forEach(b=>b.addEventListener("click",()=>act("/api/admin/orders/"+b.dataset.reviewed+"/proof-reviewed")));
+  box.querySelectorAll("[data-reject]").forEach(b=>b.addEventListener("click",()=>act("/api/admin/orders/"+b.dataset.reject+"/proof-reject")));
+  box.querySelectorAll("[data-refundcancel]").forEach(b=>b.addEventListener("click",()=>act("/api/admin/orders/"+b.dataset.refundcancel+"/refund-cancel")));
 }
 const SETTING_FIELDS=[
   ["voucherDemoAmount","Nilai voucher demo bawaan"],
@@ -518,11 +539,15 @@ const SETTING_FIELDS=[
 function renderSettings(s){
   $("settingsBox").innerHTML=SETTING_FIELDS.map(([key,label])=>
     "<label for='set-"+key+"'>"+esc(label)+"</label><input type='number' id='set-"+key+"' value='"+esc(s[key])+"'>").join("")
+    +"<label for='set-voucherDemoCode'>Kode voucher demo bawaan</label><input type='text' id='set-voucherDemoCode' value='"+esc(s.voucherDemoCode)+"'>"
     +"<label for='set-operatingHoursText'>Jam operasional demo</label><input type='text' id='set-operatingHoursText' value='"+esc(s.operatingHoursText)+"'>"
-    +"<p class='small'>Tier gacha demo sekarang: kecil "+money(s.gachaTierAmounts.kecil)+", sedang "+money(s.gachaTierAmounts.sedang)+", besar "+money(s.gachaTierAmounts.besar)+".</p>";
+    +"<label for='set-tier-kecil'>Hadiah gacha tier kecil demo</label><input type='number' id='set-tier-kecil' value='"+esc(s.gachaTierAmounts.kecil)+"'>"
+    +"<label for='set-tier-sedang'>Hadiah gacha tier sedang demo</label><input type='number' id='set-tier-sedang' value='"+esc(s.gachaTierAmounts.sedang)+"'>"
+    +"<label for='set-tier-besar'>Hadiah gacha tier besar demo</label><input type='number' id='set-tier-besar' value='"+esc(s.gachaTierAmounts.besar)+"'>"
+    +"<p class='small'>Mengganti kode, nilai, atau minimum voucher mencabut kode demo lama.</p>";
 }
 $("saveSettings").addEventListener("click",async()=>{
-  const patch={operatingHoursText:$("set-operatingHoursText").value};
+  const patch={operatingHoursText:$("set-operatingHoursText").value,voucherDemoCode:$("set-voucherDemoCode").value,gachaTierAmounts:{kecil:Number($("set-tier-kecil").value),sedang:Number($("set-tier-sedang").value),besar:Number($("set-tier-besar").value)}};
   SETTING_FIELDS.forEach(([key])=>{patch[key]=Number($("set-"+key).value)});
   try{await api("/api/admin/settings",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(patch)});msg("settingsMsg","Pengaturan demo tersimpan.",true)}
   catch(e){msg("settingsMsg",e.message,false)}

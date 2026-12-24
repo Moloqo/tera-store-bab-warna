@@ -27,6 +27,11 @@ export class TeraStoreDO {
       del(key) {
         sql.exec("DELETE FROM kv WHERE k = ?", key);
       },
+      transaction(fn) {
+        sql.exec("BEGIN IMMEDIATE");
+        try { const out = fn(); sql.exec("COMMIT"); return out; }
+        catch (err) { try { sql.exec("ROLLBACK"); } catch {} throw err; }
+      },
       list(prefix) {
         return sql
           .exec("SELECT k, v FROM kv WHERE k LIKE ? ORDER BY k", prefix + "%")
