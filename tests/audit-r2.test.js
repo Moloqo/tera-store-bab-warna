@@ -4,7 +4,7 @@ import { Store, mapKv } from "../src/core.js";
 import { handleRequest } from "../src/app.js";
 import { storePage, adminPage } from "../src/pages.js";
 
-const PNG = new Uint8Array(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=", "base64"));
+const PNG = new Uint8Array(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII=", "base64"));
 const fresh = (opts = {}) => new Store(mapKv(), { adminPassword: "kata-sandi-tes", stagingEnabled: true, environment: "staging-demo", ...opts });
 const req = (path, opts = {}) => new Request("http://staging.demo" + path, opts);
 const jsonReq = (path, body, headers = {}) => req(path, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
@@ -56,7 +56,7 @@ test("r2-2: idempotency hash token, payload beda ditolak, expiry, key wajib di A
   assert.ok(!dump.includes(a.trackingToken), "token plaintext tidak tersimpan");
   const b = await store.checkout(body);
   assert.equal(b.order.id, a.order.id);
-  assert.notEqual(b.trackingToken, a.trackingToken); // replay menerbitkan token acak baru, token lama dicabut
+  assert.equal(b.trackingToken, null); // replay tanpa kredensial baru, token pertama tetap sah
   await assert.rejects(store.checkout({ ...body, items: [{ id: "a2", qty: 1 }] }), /berbeda/);
   const noKey = await handleRequest(jsonReq("/api/checkout", { items: [{ id: "a1", qty: 1 }], username: "PembeliDemo" }), store);
   assert.equal(noKey.status, 400);
@@ -67,7 +67,7 @@ test("r2-2: idempotency hash token, payload beda ditolak, expiry, key wajib di A
 
 test("r2-3: gacha batas jaringan harian, voucher terikat username", () => {
   const store = fresh({ rng: () => 0.5 });
-  for (let i = 0; i < 2; i++) store.claimGacha({ username: "Pemain" + i + "Demo", deviceId: "dev-" + i, networkId: "net-sama" });
+  for (let i = 0; i < 1; i++) store.claimGacha({ username: "Pemain" + i + "Demo", deviceId: "dev-" + i, networkId: "net-sama" });
   assert.throws(
     () => store.claimGacha({ username: "PemainLain", deviceId: "dev-baru", networkId: "net-sama" }),
     /batas harian/
@@ -190,6 +190,6 @@ test("r2-10: transaksi rollback, karantina nominal, refund batal, guard staging"
   assert.equal(store.cancelRefund(b.order.id).state, "verified_queued");
   // Guard staging menolak data bukan demo.
   store.put("order:asli", { id: "asli", demo: false, state: "delivered", items: [], history: [] });
-  assert.throws(() => store.stagingReset(), /bukan staging demo eksplisit/);
+  assert.throws(() => store.stagingReset("reset-data-demo"), /bukan staging demo eksplisit/);
   assert.throws(() => store.stagingAdvanceTime(1000), /bukan staging demo eksplisit/);
 });

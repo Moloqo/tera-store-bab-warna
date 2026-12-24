@@ -4,7 +4,7 @@ import { Store, mapKv } from "../src/core.js";
 import { handleRequest, trustedClientBucket, parseProofMultipart } from "../src/app.js";
 import { storePage, adminPage } from "../src/pages.js";
 
-const PNG = new Uint8Array(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=", "base64"));
+const PNG = new Uint8Array(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII=", "base64"));
 const fresh = (opts = {}) => new Store(mapKv(), { adminPassword: "kata-sandi-tes", stagingEnabled: true, environment: "staging-demo", ...opts });
 const req = (path, opts = {}) => new Request("http://staging.demo" + path, opts);
 const jsonReq = (path, body, headers = {}) => req(path, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
@@ -58,7 +58,7 @@ test("r3-1: settings dari seed fresh dan seed lama tanpa jam operasional semua j
   assert.throws(() => lama.updateSettings({ operatingHoursText: "   " }), /tidak boleh kosong/);
 });
 
-test("r3-2: token tracking acak independen, replay rotasi, key sesudah TTL tidak menimpa", async () => {
+test("r3-2: token tracking acak independen, replay tanpa kredensial, key sesudah TTL tidak menimpa", async () => {
   const store = fresh();
   const body = { items: [{ id: "a1", qty: 1 }], username: "PembeliDemo", voucherCodes: [], idempotencyKey: "kunci-r3-tes-123456" };
   const a = await store.checkout(body);
@@ -67,13 +67,12 @@ test("r3-2: token tracking acak independen, replay rotasi, key sesudah TTL tidak
   assert.ok(!dump.includes(a.trackingToken), "token plaintext tidak tersimpan di mana pun");
   const b = await store.checkout(body);
   assert.equal(b.order.id, a.order.id);
-  assert.notEqual(b.trackingToken, a.trackingToken);
-  await assert.rejects(store.tracking(a.trackingToken), /tidak ketemu/); // token lama dicabut
-  assert.equal((await store.tracking(b.trackingToken)).id, a.order.id);
+  assert.equal(b.trackingToken, null); // replay tidak menerbitkan kredensial baru
+  assert.equal((await store.tracking(a.trackingToken)).id, a.order.id); // token sah tidak dicabut
   store.stagingAdvanceTime(25 * 3600 * 1000);
   const c = await store.checkout(body);
   assert.notEqual(c.order.id, a.order.id);
-  assert.equal((await store.tracking(b.trackingToken)).id, a.order.id); // tracking lama utuh
+  assert.equal((await store.tracking(a.trackingToken)).id, a.order.id); // tracking lama utuh
 });
 
 test("r3-3: guard staging environment dan provenance, geser waktu divalidasi", async () => {
@@ -83,28 +82,27 @@ test("r3-3: guard staging environment dan provenance, geser waktu divalidasi", a
   const produksi = new Store(kv, { adminPassword: "kata-sandi-tes" });
   await produksi.checkout({ items: [{ id: "a1", qty: 1 }], username: "PembeliDemo", voucherCodes: [] });
   const menyamar = new Store(kv, { adminPassword: "kata-sandi-tes", stagingEnabled: true, environment: "staging-demo" });
-  assert.throws(() => menyamar.stagingReset(), /bukan staging demo eksplisit/);
+  assert.throws(() => menyamar.stagingReset("reset-data-demo"), /bukan staging demo eksplisit/);
   assert.throws(() => menyamar.stagingAdvanceTime(1000), /bukan staging demo eksplisit/);
   // Flag saja tanpa environment staging-demo tidak cukup.
   const flagSaja = fresh({ environment: "production" });
   assert.equal(flagSaja.stagingEnabled, false);
-  assert.throws(() => flagSaja.stagingReset(), /bukan staging demo eksplisit/);
+  assert.throws(() => flagSaja.stagingReset("reset-data-demo"), /bukan staging demo eksplisit/);
   const store = fresh();
   store.seedIfNeeded();
   for (const bad of [-1, Number.NaN, 1.5, "besok", 32 * 24 * 3600 * 1000]) {
     assert.throws(() => store.stagingAdvanceTime(bad), /Geser waktu/, String(bad));
   }
   assert.ok(store.stagingAdvanceTime(1000) >= 1000);
-  store.stagingReset();
+  store.stagingReset("reset-data-demo");
   assert.ok(store.get("meta:provenance"));
 });
 
 test("r3-4: gacha batas jaringan subnet dan batas jujur", () => {
   const store = fresh({ rng: () => 0.5 });
   store.claimGacha({ username: "PemainSatu", deviceId: "dev-1", networkId: "subnet-sama" });
-  store.claimGacha({ username: "PemainDua", deviceId: "dev-2", networkId: "subnet-sama" });
   assert.throws(
-    () => store.claimGacha({ username: "PemainTiga", deviceId: "dev-3", networkId: "subnet-sama" }),
+    () => store.claimGacha({ username: "PemainDua", deviceId: "dev-2", networkId: "subnet-sama" }),
     /batas harian/
   );
   const page = storePage();

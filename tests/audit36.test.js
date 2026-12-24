@@ -4,7 +4,7 @@ import { Store, mapKv, validRobloxUsername } from "../src/core.js";
 import { handleRequest } from "../src/app.js";
 import { storePage, adminPage } from "../src/pages.js";
 
-const PNG = new Uint8Array(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=", "base64"));
+const PNG = new Uint8Array(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII=", "base64"));
 const fresh = (opts = {}) => new Store(mapKv(), { adminPassword: "kata-sandi-tes", stagingEnabled: true, environment: "staging-demo", ...opts });
 const req = (path, opts = {}) => new Request("http://staging.demo" + path, opts);
 const jsonReq = (path, body, headers = {}) => req(path, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
@@ -148,7 +148,7 @@ test("audit 14: settings dan item divalidasi, reset mereset settings", () => {
   assert.throws(() => store.updateItem("a1", { price: -1 }), /Harga item/);
   assert.throws(() => store.updateItem("a1", { stock: -5 }), /Stok item/);
   store.updateSettings({ voucherDemoAmount: 9000 });
-  store.stagingReset();
+  store.stagingReset("reset-data-demo");
   assert.equal(store.settings().voucherDemoAmount, 5000);
 });
 

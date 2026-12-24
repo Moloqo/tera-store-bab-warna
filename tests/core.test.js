@@ -6,7 +6,7 @@ function freshStore(opts = {}) {
   return new Store(mapKv(), { adminPassword: "demo-admin-tera", stagingEnabled: true, environment: "staging-demo", ...opts });
 }
 
-const PNG = new Uint8Array(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=","base64"));
+const PNG = new Uint8Array(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII=","base64"));
 
 async function paidOrder(store, username = "PembeliDemo") {
   const { order, trackingToken } = await store.checkout({
@@ -259,7 +259,7 @@ test("reset staging mengembalikan katalog demo dan menghapus order", async () =>
   const store = freshStore();
   await store.checkout({ items: [{ id: "a1", qty: 5 }], username: "PembeliDemo", voucherCodes: [] });
   assert.equal(store.item("a1").stock, 0);
-  store.stagingReset();
+  store.stagingReset("reset-data-demo");
   assert.equal(store.item("a1").stock, 5);
   assert.equal(store.adminOrders().length, 0);
 });

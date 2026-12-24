@@ -63,7 +63,7 @@ test("alur penuh lewat HTTP: checkout, bukti, verifikasi, terkirim, tracking", a
 
   const form = new FormData();
   form.append("trackingToken", trackingToken);
-  form.append("proof", new Blob([new Uint8Array(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=","base64"))], { type: "image/png" }), "bukti.png");
+  form.append("proof", new Blob([new Uint8Array(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII=","base64"))], { type: "image/png" }), "bukti.png");
   const proofRes = await handleRequest(req("/api/proof", { method: "POST", body: form }), store);
   assert.equal(proofRes.status, 200);
   assert.equal((await proofRes.json()).order.state, "awaiting_verification");
