@@ -44,9 +44,13 @@ export class TeraStoreDO {
   async fetch(request) {
     const store = new Store(this.kv, {
       adminPassword: this.env.ADMIN_PASSWORD || "",
+      passwordVersion: this.env.ADMIN_PASSWORD_VERSION || "1",
+      environment: this.env.ENVIRONMENT || "",
       stagingEnabled: this.env.STAGING_DEMO === "1",
     });
-    return handleRequest(request, store);
+    // request.cf hanya ada bila request benar-benar lewat Cloudflare,
+    // itu bukti asal untuk mempercayai cf-connecting-ip.
+    return handleRequest(request, store, { viaCloudflare: Boolean(request.cf && request.cf.colo) });
   }
 }
 

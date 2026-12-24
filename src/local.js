@@ -6,12 +6,16 @@ import { handleRequest } from "./app.js";
 
 const store = new Store(mapKv(), {
   adminPassword: process.env.ADMIN_PASSWORD || "",
+  passwordVersion: process.env.ADMIN_PASSWORD_VERSION || "1",
+  environment: process.env.ENVIRONMENT || "",
   stagingEnabled: process.env.STAGING_DEMO === "1",
 });
 const port = Number(process.env.PORT || 8787);
 
 const maxBodyBytes = 2 * 1024 * 1024 + 65536;
-createServer(async (req, res) => {
+const server = createServer(async (req, res) => {
+  req.setTimeout(10000, () => req.destroy());
+  res.setTimeout(15000, () => res.destroy());
   const chunks = [];
   let total = 0;
   for await (const chunk of req) {
@@ -30,9 +34,12 @@ createServer(async (req, res) => {
     headers: req.headers,
     body: ["GET", "HEAD"].includes(req.method) ? undefined : body,
   });
-  const response = await handleRequest(request, store);
+  const response = await handleRequest(request, store, { viaCloudflare: false });
   res.writeHead(response.status, Object.fromEntries(response.headers));
   res.end(Buffer.from(await response.arrayBuffer()));
-}).listen(port, "127.0.0.1", () => {
+});
+server.headersTimeout = 10000;
+server.requestTimeout = 15000;
+server.listen(port, "127.0.0.1", () => {
   console.log(`Staging demo lokal di http://127.0.0.1:${port}/ (admin demo di /admin)`);
 });
