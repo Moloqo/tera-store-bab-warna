@@ -6,9 +6,12 @@ compatibility_date = "2026-12-01"
 
 # Password admin staging demo. Ganti lewat secret sebelum deploy sungguhan:
 # wrangler secret put ADMIN_PASSWORD
-# Nilai bawaan lokal ada di README, khusus staging demo.
+# Tidak ada nilai bawaan password di mana pun.
 [vars]
-# ADMIN_PASSWORD sengaja tidak ditulis di sini.
+ENVIRONMENT = "staging-demo"
+# ADMIN_PASSWORD sengaja tidak ditulis di sini, pasang sebagai secret.
+# STAGING_DEMO sengaja tidak diatur, endpoint reset dan geser waktu mati
+# sampai diatur eksplisit untuk staging demo.
 
 [[durable_objects.bindings]]
 name = "TERA_STORE"

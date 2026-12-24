@@ -25,7 +25,10 @@ Server demo lokal, data di memori proses:
 Password admin wajib diatur lewat variabel lingkungan ADMIN_PASSWORD,
 tidak ada nilai bawaan di jalur mana pun, login fail-closed bila kosong.
 Endpoint reset dan jalan pintas waktu staging hanya hidup bila
-STAGING_DEMO=1 diatur eksplisit, dan tetap butuh sesi admin.
+STAGING_DEMO=1 dan ENVIRONMENT=staging-demo diatur eksplisit, data
+ditanam di environment itu, dan tetap butuh sesi admin. Jalan lokal
+staging demo: STAGING_DEMO=1 ENVIRONMENT=staging-demo ADMIN_PASSWORD
+diatur lewat variabel lingkungan, lalu node src/local.js.
 
 Jalan seperti Cloudflare nanti, sesudah wrangler terpasang:
 
@@ -153,29 +156,64 @@ avatar Roblox asli, aset item asli, dan data asli tuan.
   tidak lagi mengunci bukti. Admin bisa menolak bukti dan pembeli bisa
   upload ulang dalam batas total yang sama.
 - Checkout API wajib idempotency key. Record-nya hanya menyimpan hash
-  payload dan hash token tracking, kedaluwarsa 24 jam, dan replay dengan
-  isi pesanan berbeda ditolak. Token tracking diturunkan dari kunci
-  idempotency, jadi jaga kunci itu seperti tokennya.
-- Gacha dibatasi juga per jaringan, maksimal 3 klaim per jaringan per
+  payload, kedaluwarsa 24 jam, dan replay dengan isi pesanan berbeda
+  ditolak. Token tracking selalu acak independen dan hanya hash-nya
+  yang disimpan, replay menerbitkan token baru dan mencabut token lama.
+- Gacha dibatasi juga per jaringan, maksimal 2 klaim per jaringan per
   hari demo, selain batas username dan device. Batas jujurnya tetap:
   tanpa login pembeli, jaringan dan device baru plus username alt masih
   bisa klaim. Ini bukan anti-farming penuh dan kepemilikan username
   Roblox tidak dibuktikan.
-- Body JSON dan bukti dibaca streaming dengan batas ukuran di semua
-  jalur, termasuk server lokal. Identitas rate limit hanya dari header
-  cf-connecting-ip yang dipasang Cloudflare, header kiriman pengunjung
-  tidak dipercaya. Di luar Cloudflare semua pengunjung berbagi satu
-  ember rate limit lokal.
-- Cookie admin SameSite Strict dan Secure di https, aksi admin wajib
-  token CSRF, dan sesi gugur bila password admin berubah.
+- Body JSON dan bukti dibaca streaming dengan batas ukuran dan timeout
+  di semua jalur, termasuk server lokal. Identitas rate limit hanya
+  dipercaya bila runtime membuktikan request lewat Cloudflare, header
+  cf-connecting-ip kiriman langsung tidak dipercaya dan embernya per
+  subnet. Di luar Cloudflare semua pengunjung berbagi satu ember lokal.
+- Cookie admin SameSite Strict dan Secure di https serta host bukan
+  lokal, login dan aksi admin wajib token CSRF, sesi tidak menyimpan
+  hash password. Rotasi password wajib menaikkan ADMIN_PASSWORD_VERSION
+  atau mencabut semua sesi dari halaman admin sebelum password diganti.
 - Daftar pesanan admin tersaring tanpa hash sensitif, semua JSON API
   no-store, dan token tracking dikirim lewat body atau header, bukan
   query alamat.
-- Mengganti kode, nilai, atau minimum voucher demo mencabut kode lama.
-  Tier hadiah gacha dan kode voucher bisa diedit dari halaman admin.
+- Mengganti kode voucher demo mencabut kode lama, kode yang dipilih
+  kembali hidup lagi selama belum pernah dipakai. Mengganti nilai atau
+  minimum menyegarkan kode yang sama hanya bila belum pernah dipakai,
+  voucher used tidak pernah segar lagi. Tier hadiah gacha, kode
+  voucher, jam operasional, dan flash sale bisa diedit dari admin.
+  Semua kegagalan voucher memakai satu pesan generik supaya respons
+  tidak jadi oracle status kode.
 - Total nominal yang sama dikarantina 24 jam sesudah pesanan berakhir,
   supaya transfer lama tidak tertukar pesanan baru.
 - Tulis kritis berjalan dalam satu transaksi, rollback penuh bila gagal
-  di tengah. Endpoint staging menolak jalan bila data bukan demo.
+  di tengah. Endpoint staging menolak jalan bila environment bukan
+  staging-demo eksplisit atau data tidak ditanam di environment itu,
+  label demo di order tidak dipercaya. Geser waktu divalidasi bilangan
+  bulat 0 sampai 31 hari per panggilan.
 - Transisi tolak bukti dan batalkan pengajuan refund tersedia bertahap
   sesuai aturan 6A, riwayatnya tercatat.
+
+## Catatan fix audit ulang ronde 3
+
+- Settings dari seed fresh dan seed lama yang belum punya jam
+  operasional sama-sama bisa diubah, patch tier, flash sale, kode
+  voucher, dan jam operasional terbukti dari data fresh di tes.
+- Token tracking acak independen entropi tinggi, hanya hash disimpan.
+  Replay idempotency menerbitkan token baru dan mencabut token lama,
+  kunci yang sama sesudah TTL tidak menimpa tracking pesanan lama.
+- Guard staging berdasarkan environment eksplisit dan penanda asal
+  seed dari server, bukan label demo di settings atau order.
+- Gacha dibatasi 2 klaim per subnet jaringan per hari demo selain
+  username dan device. Batas jujurnya tetap: rotasi jaringan, cookie
+  device baru, dan username alt masih bisa klaim tanpa login pembeli.
+  Ini bukan anti-farming penuh dan kepemilikan username Roblox tidak
+  dibuktikan.
+- Bukti bayar diurai dari buffer berbatas tanpa duplikasi multipart,
+  hash bukti dihitung dari byte langsung, dimensi gambar dicek sebelum
+  decode supaya header bom dekompresi ditolak, body terkompresi dan
+  body yang terlalu lama dikirim ditolak.
+- Kontras teks ok dan err admin serta toko minimal 4,5 banding 1 di
+  mode terang dan gelap, dihitung di tes. Aksi admin hanya tampil
+  untuk status yang sah, hero katalog kosong tidak mati, hitungan
+  cart basi konsisten, timer memakai jam server, dan mode gelap
+  mengikuti preferensi perangkat tanpa mengubah bab warna.
