@@ -17,7 +17,7 @@ export const ORDER_STATES = [
 // Transisi yang sah. Di luar ini server menolak.
 export const TRANSITIONS = {
   awaiting_payment: ["awaiting_verification", "expired", "cancelled"],
-  awaiting_verification: ["verified_queued", "cancelled"],
+  awaiting_verification: ["verified_queued", "cancelled", "expired"],
   verified_queued: ["delivered", "refund_pending"],
   refund_pending: ["refunded"],
   delivered: [],
@@ -39,6 +39,12 @@ const DEMO_SETTINGS = {
   gachaVoucherExpiryDays: 7,
   operatingHoursText: "Jam operasional demo, menunggu keputusan tuan.",
   sessionHours: 12,
+  verificationMinutes: 1440,
+  flashSaleEnabled: false,
+  flashSaleItemId: "",
+  flashSalePrice: 0,
+  flashSaleStartsAt: 0,
+  flashSaleEndsAt: 0,
 };
 
 const DEMO_CATALOG = [
@@ -73,7 +79,22 @@ async function sha256Hex(text) {
 }
 
 export function normalizeUsername(raw) {
-  return String(raw ?? "").trim().replace(/\s+/g, " ").toLowerCase();
+  return String(raw ?? "").trim().toLowerCase();
+}
+export function validRobloxUsername(raw) {
+  const u = String(raw ?? "").trim();
+  return /^[A-Za-z0-9](?:[A-Za-z0-9]|_(?=[A-Za-z0-9])){1,18}[A-Za-z0-9]$/.test(u);
+}
+function cleanUsername(raw) {
+  const u = String(raw ?? "").trim();
+  if (!u) throw new StoreError("username_kosong", "Username Roblox masih kosong. Isi dulu supaya item bisa dikirim manual ke akun yang benar.");
+  if (!validRobloxUsername(u)) throw new StoreError("username_tidak_sah", "Format username Roblox tidak sah demo. Pakai 3 sampai 20 huruf, angka, atau garis bawah, tanpa spasi dan tanpa garis bawah di awal atau akhir.");
+  return u;
+}
+function intIn(value, min, max, label) {
+  const n = Number(value);
+  if (!Number.isInteger(n) || n < min || n > max) throw new StoreError("pengaturan_tidak_sah", label + " demo harus bilangan bulat " + min + " sampai " + max + ".");
+  return n;
 }
 
 export class Store {
@@ -81,6 +102,7 @@ export class Store {
     this.kv = kv;
     this.rng = opts.rng || Math.random; // bisa disuntik di tes untuk tier gacha
     this.adminPassword = opts.adminPassword || "";
+    this.stagingEnabled = opts.stagingEnabled === true;
   }
 
   // ---------- penyimpanan ----------
@@ -112,12 +134,39 @@ export class Store {
   }
 
   updateSettings(patch) {
+    if (!patch || typeof patch !== "object" || Array.isArray(patch)) throw new StoreError("pengaturan_tidak_sah", "Pengaturan demo tidak sah.");
     const next = { ...this.settings() };
-    for (const key of Object.keys(DEMO_SETTINGS)) {
-      if (key in patch) next[key] = patch[key];
+    for (const key of Object.keys(DEMO_SETTINGS)) if (key in patch) next[key] = patch[key];
+    next.paymentMinutes = intIn(next.paymentMinutes, 5, 30, "Batas bayar");
+    next.uniqueNominalMax = intIn(next.uniqueNominalMax, 1, 50, "Nominal unik maksimal");
+    next.verificationMinutes = intIn(next.verificationMinutes, 60, 10080, "Batas verifikasi");
+    next.voucherDemoAmount = intIn(next.voucherDemoAmount, 0, 10000000, "Nilai voucher");
+    next.voucherMinSpend = intIn(next.voucherMinSpend, 0, 100000000, "Minimum belanja");
+    next.gachaVoucherExpiryDays = intIn(next.gachaVoucherExpiryDays, 1, 90, "Masa berlaku voucher gacha");
+    next.sessionHours = intIn(next.sessionHours, 1, 72, "Lama sesi admin");
+    if (!/^[A-Za-z0-9_-]{3,32}$/.test(String(next.voucherDemoCode))) throw new StoreError("pengaturan_tidak_sah", "Kode voucher demo tidak sah.");
+    next.voucherDemoCode = String(next.voucherDemoCode).toUpperCase();
+    const tiers = next.gachaTierAmounts || {};
+    next.gachaTierAmounts = { kecil: intIn(tiers.kecil,0,10000000,"Hadiah gacha kecil"), sedang: intIn(tiers.sedang,0,10000000,"Hadiah gacha sedang"), besar: intIn(tiers.besar,0,10000000,"Hadiah gacha besar") };
+    next.operatingHoursText = String(next.operatingHoursText ?? "").slice(0, 160);
+    next.flashSaleEnabled = next.flashSaleEnabled === true;
+    next.flashSaleItemId = String(next.flashSaleItemId ?? "");
+    next.flashSalePrice = intIn(next.flashSalePrice, 0, 100000000, "Harga flash sale");
+    next.flashSaleStartsAt = intIn(next.flashSaleStartsAt, 0, 4102444800000, "Waktu mulai flash sale");
+    next.flashSaleEndsAt = intIn(next.flashSaleEndsAt, 0, 4102444800000, "Waktu selesai flash sale");
+    if (next.flashSaleEnabled && (!this.item(next.flashSaleItemId) || next.flashSalePrice <= 0 || next.flashSaleEndsAt <= next.flashSaleStartsAt)) {
+      throw new StoreError("flash_sale_tidak_sah", "Flash sale demo butuh item yang ada, harga di atas nol, dan waktu selesai sesudah mulai.");
     }
     this.put("settings", next);
     return next;
+  }
+  effectivePrice(item) {
+    const s = this.settings(); const now = this.now();
+    if (s.flashSaleEnabled && s.flashSaleItemId === item.id && now >= s.flashSaleStartsAt && now < s.flashSaleEndsAt) return s.flashSalePrice;
+    return item.price;
+  }
+  publicCatalog() {
+    return this.catalog().filter(i => i.active).map(i => ({ id:i.id, map:i.map, name:i.name, price:this.effectivePrice(i), normalPrice:i.price, flashSale:this.effectivePrice(i)!==i.price, availability:i.stock<=0?"habis":(i.stock<=2?"sedikit":"tersedia"), demo:true }));
   }
 
   // ---------- katalog ----------
@@ -133,9 +182,13 @@ export class Store {
     this.seedIfNeeded();
     const item = this.item(id);
     if (!item) throw new StoreError("item_tidak_ada", "Item demo tidak ketemu.", 404);
-    for (const key of ["name", "map", "price", "stock", "active"]) {
-      if (key in patch) item[key] = patch[key];
-    }
+    if (!patch || typeof patch !== "object") throw new StoreError("item_tidak_sah", "Perubahan item demo tidak sah.");
+    if ("name" in patch) item.name = String(patch.name).trim().slice(0,80);
+    if ("map" in patch) item.map = String(patch.map).trim().slice(0,40);
+    if (!item.name || !item.map) throw new StoreError("item_tidak_sah", "Nama item dan map demo tidak boleh kosong.");
+    if ("price" in patch) item.price = intIn(patch.price, 0, 100000000, "Harga item");
+    if ("stock" in patch) item.stock = intIn(patch.stock, 0, 1000000, "Stok item");
+    if ("active" in patch) item.active = patch.active === true;
     this.put("item:" + id, item);
     return item;
   }
@@ -149,6 +202,10 @@ export class Store {
       if (order.state === "awaiting_payment" && now > order.expiresAt) {
         this.releaseReservation(order);
         this.transition(order, "expired", "system", "Lewat batas bayar demo, stok dan nominal unik dilepas.");
+        this.put("order:" + order.id, order);
+      } else if (order.state === "awaiting_verification" && order.verificationExpiresAt && now > order.verificationExpiresAt) {
+        this.releaseReservation(order);
+        this.transition(order, "expired", "system", "Batas verifikasi demo lewat tanpa keputusan admin, stok, voucher, dan nominal unik dilepas. Bukti yang sudah masuk tidak otomatis lunas, hubungi admin demo.");
         this.put("order:" + order.id, order);
       }
     }
@@ -220,39 +277,55 @@ export class Store {
   // items: [{id, qty}] dari browser. Harga, stok, total, voucher, dan
   // nominal unik semua dihitung ulang di server. Satu voucher saja:
   // kalau browser mengirim lebih dari satu kode, ditolak.
-  async checkout({ items, username, voucherCodes }) {
+  async checkout({ items, username, voucherCodes, idempotencyKey }) {
     // Token dan hash dibuat sebelum bagian kritis. Sesudah ini tidak ada
     // await sampai reservasi tertulis, jadi request lain di Durable
     // Object yang sama tidak bisa menyela cek stok dan nominal unik.
     const orderId = "ord_" + randomHex(8);
     const trackingToken = randomHex(24);
     const trackingHash = await sha256Hex(trackingToken);
+    const idemKey = String(idempotencyKey ?? "").trim();
+    let idemHash = null;
+    if (idemKey) {
+      if (!/^[A-Za-z0-9_-]{16,128}$/.test(idemKey)) throw new StoreError("idempotency_tidak_sah", "Kunci checkout demo tidak sah, muat ulang halaman ya.");
+      idemHash = await sha256Hex("idem:" + idemKey);
+    }
     this.seedIfNeeded();
+    if (idemHash) {
+      const prior = this.get("idem:" + idemHash);
+      if (prior) { const old = this.get("order:" + prior.orderId); if (old) return { order: publicOrder(old), trackingToken: prior.trackingToken, idempotentReplay: true }; }
+    }
     this.sweepExpired();
     const codes = (Array.isArray(voucherCodes) ? voucherCodes : [voucherCodes])
       .map((c) => String(c ?? "").trim()).filter(Boolean);
     if (codes.length > 1) {
       throw new StoreError("voucher_stack", "Satu voucher saja per pesanan, tidak bisa ditumpuk demo.");
     }
-    const usernameClean = String(username ?? "").trim().replace(/\s+/g, " ");
-    if (!usernameClean) {
-      throw new StoreError("username_kosong", "Username Roblox masih kosong. Isi dulu supaya item bisa dikirim manual ke akun yang benar.");
-    }
+    const usernameClean = cleanUsername(username);
     if (!Array.isArray(items) || items.length === 0) {
       throw new StoreError("cart_kosong", "Cart masih kosong demo, tambah item dulu ya.");
     }
+    if (items.length > 50) throw new StoreError("cart_terlalu_banyak", "Cart demo maksimal 50 baris, gabungkan item yang sama ya.");
+    const merged = new Map();
+    for (const entry of items) {
+      const id = String(entry?.id ?? "");
+      const qty = Number(entry?.qty);
+      if (!Number.isInteger(qty) || qty < 1 || qty > 99) throw new StoreError("qty_tidak_sah", "Jumlah item demo harus 1 sampai 99.");
+      merged.set(id, (merged.get(id) || 0) + qty);
+    }
+    if (merged.size > 20) throw new StoreError("cart_terlalu_banyak", "Cart demo maksimal 20 item berbeda.");
     const lines = [];
     let subtotal = 0;
-    for (const entry of items) {
-      const item = this.item(entry.id);
-      const qty = Math.floor(Number(entry.qty));
+    for (const [id, qty] of merged) {
+      const item = this.item(id);
       if (!item || !item.active) throw new StoreError("item_tidak_ada", "Ada item demo di cart yang sudah tidak tersedia. Muat ulang katalog ya.");
-      if (!Number.isFinite(qty) || qty < 1) throw new StoreError("qty_tidak_sah", "Jumlah item demo tidak sah.");
+      if (qty > 99) throw new StoreError("qty_tidak_sah", "Jumlah satu item demo maksimal 99.");
       if (qty > item.stock) {
-        throw new StoreError("stok_kurang", `Stok demo ${item.name} tinggal ${item.stock}, cart kamu minta ${qty}. Harga dan stok dicek ulang di server.`);
+        throw new StoreError("stok_kurang", `Stok demo ${item.name} tidak cukup untuk ${qty} item. Harga dan stok dicek ulang di server.`);
       }
-      lines.push({ id: item.id, name: item.name, map: item.map, price: item.price, qty });
-      subtotal += item.price * qty;
+      const price = this.effectivePrice(item);
+      lines.push({ id: item.id, name: item.name, map: item.map, price, qty });
+      subtotal += price * qty;
     }
 
     let discount = 0;
@@ -293,7 +366,7 @@ export class Store {
       expiresAt: now + s.paymentMinutes * 60 * 1000,
       verifiedAt: null,
       deliveredAt: null,
-      proofId: null,
+      proofId: null, proofHash: null, proofVersion: 0, proofReviewedHash: null, verificationExpiresAt: null,
       trackingHash,
       history: [{ from: null, to: "awaiting_payment", actor: "buyer", note: "Pesanan demo dibuat, stok tereservasi.", at: now }],
       demo: true,
@@ -309,6 +382,7 @@ export class Store {
     }
     this.put("order:" + orderId, order);
     this.put("tracking:" + order.trackingHash, orderId);
+    if (idemHash) this.put("idem:" + idemHash, { orderId, trackingToken, at: now });
     return { order: publicOrder(order), trackingToken };
   }
 
@@ -350,16 +424,25 @@ export class Store {
     if (bytes.length > 2 * 1024 * 1024) {
       throw new StoreError("bukti_terlalu_besar", "File bukti demo maksimal 2 MB.");
     }
+    if (order.proofReviewedHash && order.proofReviewedHash === order.proofHash) {
+      throw new StoreError("bukti_terkunci", "Bukti demo sudah diperiksa admin dan terkunci. Penggantian harus lewat admin demo.", 409);
+    }
     const kind = sniffImage(bytes);
     if (!kind) {
       throw new StoreError("bukti_tipe_salah", "File bukti demo harus gambar PNG, JPG, atau WebP.");
     }
-    const proofId = "prf_" + randomHex(16); // nama tidak bisa ditebak
+    const proofId = "prf_" + randomHex(16);
+    const proofHash = await sha256Hex(bytesToBase64(bytes));
     this.put("proof:" + proofId, {
-      id: proofId, orderId: order.id, contentType: kind,
+      id: proofId, orderId: order.id, contentType: kind, hash: proofHash,
+      version: (order.proofVersion || 0) + 1,
       base64: bytesToBase64(bytes), uploadedAt: this.now(), demo: true,
     });
     order.proofId = proofId;
+    order.proofHash = proofHash;
+    order.proofVersion = (order.proofVersion || 0) + 1;
+    order.proofReviewedHash = null;
+    order.verificationExpiresAt = this.now() + this.settings().verificationMinutes * 60 * 1000;
     if (order.state === "awaiting_payment") {
       this.transition(order, "awaiting_verification", "buyer", "Bukti demo terkirim, menunggu verifikasi admin, belum lunas.");
     }
@@ -368,6 +451,22 @@ export class Store {
   }
 
   proof(proofId) { return this.get("proof:" + proofId); }
+  markProofReviewed(proofId) {
+    const proof = this.proof(proofId);
+    if (!proof) return null;
+    const order = this.get("order:" + proof.orderId);
+    if (order && order.proofId === proofId) { order.proofReviewedHash = proof.hash; this.put("order:" + order.id, order); }
+    return proof;
+  }
+  rateLimit(bucket, identity, limit, windowMs) {
+    const key = "rate:" + bucket + ":" + String(identity || "anon").slice(0, 80);
+    const now = this.now();
+    const rec = this.get(key, { start: now, count: 0 });
+    if (now - rec.start >= windowMs) { rec.start = now; rec.count = 0; }
+    rec.count += 1;
+    this.put(key, rec);
+    if (rec.count > limit) throw new StoreError("terlalu_cepat", "Terlalu banyak percobaan demo, tunggu sebentar ya.", 429);
+  }
 
   // ---------- admin ----------
   async adminLogin(password) {
@@ -421,7 +520,11 @@ export class Store {
     if (!c.nominalCocok || !c.transaksiMasuk || !c.usernameCocok) {
       throw new StoreError("checklist_belum_lengkap", "Verifikasi demo butuh tiga cocok: nominal unik, transaksi masuk, dan username. Lengkapi checklist-nya dulu.");
     }
-    this.transition(order, "verified_queued", "admin", "Terverifikasi tiga cocok demo, masuk antre kirim FIFO.");
+    if (order.state !== "awaiting_verification") throw new StoreError("transisi_tidak_sah", `Status ${order.state} tidak bisa pindah ke verified_queued.`, 409);
+    if (!order.proofId || !order.proofHash) throw new StoreError("bukti_belum_ada", "Belum ada bukti demo untuk diverifikasi.", 409);
+    if (checklist.proofHash && checklist.proofHash !== order.proofHash) throw new StoreError("bukti_berubah", "Bukti demo berubah sesudah diperiksa, periksa versi terbaru dulu.", 409);
+    if (order.proofReviewedHash !== order.proofHash) throw new StoreError("bukti_belum_diperiksa", "Buka bukti demo versi terbaru dulu sebelum verifikasi.", 409);
+    this.transition(order, "verified_queued", "admin", "Terverifikasi tiga cocok demo pada bukti versi " + order.proofVersion + ", masuk antre kirim FIFO.");
     order.verifiedAt = this.now();
     if (order.voucherCode) {
       const voucher = this.get("voucher:" + order.voucherCode);
@@ -477,10 +580,7 @@ export class Store {
   // tanpa login pembeli. Tier ditentukan server: 80 kecil, 15 sedang, 5 besar.
   claimGacha({ username, deviceId }) {
     this.seedIfNeeded();
-    const usernameClean = String(username ?? "").trim().replace(/\s+/g, " ");
-    if (!usernameClean) {
-      throw new StoreError("username_kosong", "Username Roblox masih kosong. Klaim gacha demo butuh username dulu.");
-    }
+    const usernameClean = cleanUsername(username);
     if (!deviceId) throw new StoreError("device_tidak_ada", "Device demo tidak terbaca. Muat ulang halaman ya.");
     const day = jakartaDay(this.now());
     const usernameNorm = normalizeUsername(usernameClean);
@@ -496,7 +596,12 @@ export class Store {
     const tier = roll < 80 ? "kecil" : roll < 95 ? "sedang" : "besar";
     const s = this.settings();
     const amount = s.gachaTierAmounts[tier];
-    const code = "GACHA-" + randomHex(4).toUpperCase();
+    let code = null;
+    for (let attempt = 0; attempt < 20 && !code; attempt++) {
+      const candidate = "GACHA-" + randomHex(10).toUpperCase();
+      if (!this.get("voucher:" + candidate)) code = candidate;
+    }
+    if (!code) throw new StoreError("gacha_gagal", "Kode voucher gacha demo gagal dibuat, coba lagi ya.", 500);
     const voucher = {
       code, amount, minSpend: s.voucherMinSpend, boundUsername: usernameNorm,
       expiresAt: this.now() + s.gachaVoucherExpiryDays * 24 * 3600 * 1000,
@@ -513,10 +618,10 @@ export class Store {
   // Reset dan jalan pintas waktu hanya dipanggil sesudah sesi admin
   // terverifikasi di lapisan HTTP. Pengunjung biasa tidak punya jalurnya.
   stagingReset() {
-    for (const prefix of ["order:", "tracking:", "proof:", "voucher:", "gacha:", "session:", "item:"]) {
+    for (const prefix of ["order:", "tracking:", "proof:", "voucher:", "gacha:", "session:", "item:", "idem:", "rate:"]) {
       for (const [key] of this.kv.list(prefix)) this.del(key);
     }
-    this.del("seeded");
+    this.del("seeded"); this.del("settings");
     this.put("staging:timeOffsetMs", 0);
     this.seedIfNeeded();
   }
@@ -536,7 +641,7 @@ export function publicOrder(order) {
     voucherCode: order.voucherCode, uniqueNominal: order.uniqueNominal,
     total: order.total, state: order.state, createdAt: order.createdAt,
     expiresAt: order.expiresAt, verifiedAt: order.verifiedAt,
-    deliveredAt: order.deliveredAt, hasProof: Boolean(order.proofId),
+    deliveredAt: order.deliveredAt, hasProof: Boolean(order.proofId), proofVersion: order.proofVersion || 0, verificationExpiresAt: order.verificationExpiresAt || null,
     history: order.history, demo: true,
   };
 }
@@ -549,9 +654,13 @@ export function jakartaDay(nowMs) {
 }
 
 function sniffImage(bytes) {
-  if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return "image/png";
-  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "image/jpeg";
-  if (bytes.length >= 12 && String.fromCharCode(...bytes.slice(0, 4)) === "RIFF" && String.fromCharCode(...bytes.slice(8, 12)) === "WEBP") return "image/webp";
+  const ascii = (a,b) => String.fromCharCode(...bytes.slice(a,b));
+  if (bytes.length >= 45 && bytes[0]===0x89 && ascii(1,4)==="PNG" && ascii(12,16)==="IHDR" && ascii(bytes.length-8,bytes.length-4)==="IEND") return "image/png";
+  if (bytes.length >= 4 && bytes[0]===0xff && bytes[1]===0xd8 && bytes[bytes.length-2]===0xff && bytes[bytes.length-1]===0xd9) return "image/jpeg";
+  if (bytes.length >= 20 && ascii(0,4)==="RIFF" && ascii(8,12)==="WEBP") {
+    const riffSize = bytes[4] | (bytes[5]<<8) | (bytes[6]<<16) | (bytes[7]<<24);
+    if (riffSize === bytes.length - 8) return "image/webp";
+  }
   return null;
 }
 

@@ -9,23 +9,23 @@ html{scroll-behavior:smooth}
 body{margin:0;font-family:"Helvetica Neue",Arial,system-ui,sans-serif;line-height:1.5;background:#fff;color:#14161c}
 button,input,select,textarea{font:inherit}
 button{cursor:pointer}
-header.bar{position:sticky;top:0;z-index:20;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;padding:14px 16px;background:#007a5e;color:#fff}
+header.bar{position:sticky;top:0;z-index:20;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;padding:14px 16px;background:#005c46;color:#fff}
 .brand{font-weight:800;font-size:1.15rem;letter-spacing:-.02em}
 nav{display:flex;flex-wrap:wrap;gap:8px}
 nav a,nav button{border:1.5px solid currentColor;background:transparent;color:inherit;border-radius:999px;padding:8px 14px;font-weight:700;text-decoration:none}
 .cartbtn{background:#14161c;color:#fff;border-color:transparent}
 section{padding:40px max(16px,6vw) 30px;color:#fff;position:relative}
-#beranda{background:#007a5e;padding-top:18px}
+#beranda{background:#005c46;padding-top:18px}
 #katalog{background:#2447e0}
 #keranjang{background:#f2a007;color:#14161c}
 #checkout{background:#14161c}
-#tracking{background:#d81b74}
-#gacha{background:#007a5e}
+#tracking{background:#a30f54}
+#gacha{background:#005c46}
 h1{font-size:clamp(2.4rem,9vw,4.6rem);line-height:.96;letter-spacing:-.035em;margin:8px 0 14px}
 h2{font-size:clamp(1.7rem,6vw,2.8rem);line-height:1.02;letter-spacing:-.025em;margin:6px 0 12px}
 h3{margin:0 0 8px}
 p{max-width:44rem}
-.kicker{font-size:.9rem;font-weight:700;opacity:.85;margin:0}
+.kicker{font-size:.9rem;font-weight:700;opacity:1;margin:0}
 .lede{font-size:1.08rem;max-width:40rem}
 .price{font-size:clamp(1.8rem,6vw,2.6rem);font-weight:800;letter-spacing:-.02em}
 .buy{border:0;border-radius:999px;padding:14px 24px;font-weight:800;background:#f2a007;color:#14161c;font-size:1.02rem}
@@ -39,10 +39,10 @@ p{max-width:44rem}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:14px;margin:18px 0}
 .card{background:rgba(255,255,255,.16);color:#fff;border-radius:var(--radius);padding:18px;display:flex;flex-direction:column;gap:10px;justify-content:space-between;min-height:190px;border:1px solid rgba(255,255,255,.35)}
 .slot{font-weight:800;font-size:1.12rem;line-height:1.2}
-.tag{font-size:.85rem;font-weight:700;opacity:.85}
+.tag{font-size:.85rem;font-weight:700;opacity:1}
 .card .price{font-size:1.35rem}
 .card button{border:0;border-radius:999px;padding:10px 16px;font-weight:800;background:#14161c;color:#fff;align-self:flex-start}
-.card button[disabled]{opacity:.45;cursor:not-allowed}
+.card button[disabled]{cursor:not-allowed;background:#3c4048;color:#fff}
 .card .detail{background:transparent;color:inherit;border:1.5px solid currentColor}
 .panel{background:rgba(255,255,255,.16);color:inherit;border-radius:28px;padding:22px;margin:18px 0;border:1px solid rgba(255,255,255,.35)}
 #keranjang .panel{background:rgba(255,255,255,.55);border-color:rgba(20,22,28,.2)}
@@ -54,21 +54,21 @@ label{font-weight:700;display:block;margin:14px 0 6px}
 input[type="text"],input[type="password"],input[type="number"]{width:100%;max-width:30rem;padding:13px 15px;border-radius:14px;border:1.5px solid rgba(0,0,0,.4);background:#fff;color:#14161c}
 input[type="file"]{max-width:100%;padding:10px 0}
 .msg{font-weight:700;margin:12px 0;min-height:1.5em}
-.err{color:#ffd9d4}
+.err{color:#ffe9e5;font-weight:800}
 #keranjang .err{color:#8f1d16}
 .ok{color:#c8f169}
 #keranjang .ok{color:#005c3f}
 .qris{border:2px dashed currentColor;border-radius:20px;padding:20px;text-align:center;max-width:22rem;margin:16px 0}
 .qris .box{width:150px;height:150px;margin:12px auto;border-radius:16px;background:repeating-conic-gradient(#14161c 0 25%,#fff 0 50%) 0 0/34px 34px;border:8px solid #fff;outline:1.5px solid rgba(0,0,0,.3)}
 .steps{list-style:none;padding:0;margin:16px 0;display:grid;gap:10px}
-.steps li{border:1.5px solid rgba(255,255,255,.55);border-radius:16px;padding:12px 16px;opacity:.7}
+.steps li{border:1.5px solid rgba(255,255,255,.55);border-radius:16px;padding:12px 16px;opacity:1}
 .steps li.now{opacity:1;border-color:#fff;font-weight:800;background:rgba(255,255,255,.16)}
 .steps li.done{opacity:1}
 dialog{border:0;border-radius:26px;padding:26px;max-width:min(92vw,520px);width:100%;color:#14161c}
 dialog::backdrop{background:rgba(10,10,20,.55)}
 .avatar{width:64px;height:64px;border-radius:50%;background:#f2a007;color:#14161c;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:1.4rem;flex:none}
 footer{padding:30px max(16px,6vw);background:#14161c;color:#fff}
-.wheel{width:190px;height:190px;border-radius:50%;margin:18px 0;display:flex;align-items:center;justify-content:center;text-align:center;font-weight:800;padding:20px;background:conic-gradient(#14161c 0 80%,#d81b74 80% 95%,#f2a007 95% 100%);color:#fff;transition:transform 1.2s cubic-bezier(.2,.8,.25,1)}
+.wheel span{background:#14161c;color:#fff;border-radius:999px;padding:10px 16px}.wheel{width:190px;height:190px;border-radius:50%;margin:18px 0;display:flex;align-items:center;justify-content:center;text-align:center;font-weight:800;padding:20px;background:conic-gradient(#14161c 0 80%,#a30f54 80% 95%,#f2a007 95% 100%);color:#fff;transition:transform 1.2s cubic-bezier(.2,.8,.25,1)}
 .tokenbox{word-break:break-all;background:rgba(255,255,255,.16);border:1.5px dashed currentColor;border-radius:16px;padding:14px 16px;max-width:46rem}
 @media (max-width:760px), (max-aspect-ratio:4/5){
   section{padding:34px 18px 26px}
@@ -199,7 +199,7 @@ export function storePage() {
   <h2>Putar sekali, hadiahnya voucher.</h2>
   <div class="panel">
     <p>Hadiah gacha hanya voucher demo, tier peluang 80, 15, dan 5 ditentukan server. Nilai voucher demo bisa diubah admin dan belum angka asli.</p>
-    <div class="wheel" id="wheel">Gacha demo<br>80 / 15 / 5</div>
+    <div class="wheel" id="wheel"><span>Gacha demo 80 / 15 / 5</span></div>
     <label for="gachaUser">Username Roblox untuk klaim</label>
     <input type="text" id="gachaUser" autocomplete="off" placeholder="Tulis username Roblox kamu">
     <p>Batas klaimnya hybrid: satu klaim per username Roblox dan per device per hari, tanpa login pembeli. Ganti username saja tidak cukup, device yang sama tetap terhitung.</p>
@@ -224,7 +224,11 @@ export function storePage() {
 </dialog>
 <script>
 let ITEMS=[], filterMap="Semua", detailId=null, order=null, trackingToken=null, timerId=null;
-const cart=new Map(JSON.parse(localStorage.getItem("teraCartDemo")||"[]"));
+const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+function loadCart(){try{const raw=JSON.parse(localStorage.getItem("teraCartDemo")||"[]");if(!Array.isArray(raw))return new Map();return new Map(raw.filter(e=>Array.isArray(e)&&typeof e[0]==="string"&&Number.isInteger(e[1])&&e[1]>0&&e[1]<=99))}catch(e){return new Map()}}
+const cart=loadCart();
+let idemKey=null;
+function checkoutKey(){if(!idemKey)idemKey="ck-"+[...crypto.getRandomValues(new Uint8Array(16))].map(b=>b.toString(16).padStart(2,"0")).join("");return idemKey}
 const $=id=>document.getElementById(id);
 const money=n=>"Rp"+Number(n).toLocaleString("id-ID");
 const item=id=>ITEMS.find(i=>i.id===id);
@@ -242,23 +246,24 @@ async function loadCatalog(){
     const data=await api("/api/catalog");
     ITEMS=data.items;
     const maps=["Semua",...new Set(ITEMS.map(i=>i.map))];
-    $("mapButtons").innerHTML=maps.map(m=>'<button type="button" data-map="'+m+'" aria-pressed="'+(m===filterMap)+'">'+(m==="Semua"?"Semua map demo":m+" demo")+"</button>").join("");
+    $("mapButtons").innerHTML=maps.map(m=>'<button type="button" data-map="'+esc(m)+'" aria-pressed="'+(m===filterMap)+'">'+esc(m==="Semua"?"Semua map demo":m+" demo")+"</button>").join("");
     document.querySelectorAll("[data-map]").forEach(b=>b.addEventListener("click",()=>{
       filterMap=b.dataset.map;loadCatalog();
       document.getElementById("katalog").scrollIntoView({behavior:"smooth"});
     }));
-    const f=ITEMS.find(i=>i.active&&i.stock>0)||ITEMS[0];
+    const f=ITEMS.find(i=>i.availability!=="habis")||ITEMS[0];
     if(f){$("featuredName").textContent=f.name+", "+f.map+" demo";$("featuredPrice").textContent=money(f.price)+" demo";$("featuredAdd").onclick=()=>addToCart(f.id)}
     renderCatalog();renderCart();
   }catch(e){$("catalogMsg").textContent=e.message;$("catalogMsg").className="msg err"}
 }
 function renderCatalog(){
   const box=$("catalog");box.innerHTML="";
-  const shown=ITEMS.filter(i=>i.active&&(filterMap==="Semua"||i.map===filterMap));
+  const shown=ITEMS.filter(i=>filterMap==="Semua"||i.map===filterMap);
   if(shown.length===0){box.innerHTML="<p>Katalog demo untuk map ini masih kosong.</p>";return}
   shown.forEach(i=>{
     const d=document.createElement("article");d.className="card";
-    d.innerHTML="<div><p class='tag'>"+i.map+" demo, slot aset item asli menyusul</p><p class='slot'>"+i.name+"</p><p class='tag'>"+(i.stock>0?"Stok demo "+i.stock:"Stok habis demo")+"</p></div><div><p class='price'>"+money(i.price)+" demo</p><div class='row'><button type='button' data-add='"+i.id+"' "+(i.stock===0?"disabled":"")+">"+(i.stock===0?"Stok habis":"Tambah")+"</button><button type='button' class='detail' data-detail='"+i.id+"'>Detail</button></div></div>";
+    const habis=i.availability==="habis";
+    d.innerHTML="<div><p class='tag'>"+esc(i.map)+" demo, slot aset item asli menyusul</p><p class='slot'>"+esc(i.name)+"</p><p class='tag'>"+(habis?"Stok habis demo":i.availability==="sedikit"?"Stok demo tinggal sedikit":"Stok demo tersedia")+(i.flashSale?" , flash sale demo sampai waktu selesai":"")+"</p></div><div><p class='price'>"+money(i.price)+" demo</p>"+(i.flashSale?"<p class='tag'>Harga normal demo "+money(i.normalPrice)+"</p>":"")+"<div class='row'><button type='button' data-add='"+esc(i.id)+"' "+(habis?"disabled":"")+">"+(habis?"Stok habis":"Tambah")+"</button><button type='button' class='detail' data-detail='"+esc(i.id)+"'>Detail</button></div></div>";
     box.appendChild(d);
   });
   box.querySelectorAll("[data-add]").forEach(b=>b.addEventListener("click",()=>addToCart(b.dataset.add)));
@@ -269,9 +274,9 @@ function renderCart(){
   const box=$("cartList");box.innerHTML="";
   if(cart.size===0)box.innerHTML="<p>Cart masih kosong demo. Tambah item dari katalog dulu ya.</p>";
   cart.forEach((q,id)=>{
-    const i=item(id);if(!i)return;
-    const d=document.createElement("div");d.className="line";
-    d.innerHTML="<span><strong>"+i.name+"</strong><br>"+money(i.price)+" demo</span><span class='qty'><button type='button' aria-label='Kurangi' data-dec='"+id+"'>-</button><strong>"+q+"</strong><button type='button' aria-label='Tambah' data-inc='"+id+"'>+</button></span><strong>"+money(i.price*q)+"</strong><button type='button' class='remove' data-del='"+id+"'>Hapus</button>";
+    const i=item(id);const d=document.createElement("div");d.className="line";
+    if(!i){d.innerHTML="<span><strong>Item demo sudah tidak tersedia</strong><br>Hapus dari cart ya.</span><button type='button' class='remove' data-del='"+esc(id)+"'>Hapus</button>";box.appendChild(d);return}
+    d.innerHTML="<span><strong>"+esc(i.name)+"</strong><br>"+money(i.price)+" demo</span><span class='qty'><button type='button' aria-label='Kurangi' data-dec='"+esc(id)+"'>-</button><strong>"+q+"</strong><button type='button' aria-label='Tambah' data-inc='"+esc(id)+"'>+</button></span><strong>"+money(i.price*q)+"</strong><button type='button' class='remove' data-del='"+esc(id)+"'>Hapus</button>";
     box.appendChild(d);
   });
   box.querySelectorAll("[data-inc]").forEach(b=>b.addEventListener("click",()=>addToCart(b.dataset.inc)));
@@ -284,7 +289,7 @@ function renderCart(){
 }
 function addToCart(id){
   const i=item(id),q=cart.get(id)||0;
-  if(!i||q>=i.stock){$("cartMsg").textContent="Stok demo item itu sudah habis di cart kamu.";$("cartMsg").className="msg err";return}
+  if(!i||i.availability==="habis"||q>=99){$("cartMsg").textContent="Stok demo item itu sudah habis di cart kamu.";$("cartMsg").className="msg err";return}
   cart.set(id,q+1);saveCart();renderCart();
   $("cartMsg").textContent=i.name+" masuk cart demo.";$("cartMsg").className="msg ok";
 }
@@ -294,8 +299,8 @@ function openDetail(id){
   $("detailName").textContent=i.name;
   $("detailDesc").textContent="Detail item demo. Foto atau render item asli belum ada, deskripsi asli menunggu data tuan.";
   $("detailPrice").textContent=money(i.price)+" demo";
-  $("detailStock").textContent=i.stock>0?"Stok demo "+i.stock:"Stok habis demo, belum bisa ditambah.";
-  $("detailAdd").disabled=i.stock===0;
+  $("detailStock").textContent=i.availability==="habis"?"Stok habis demo, belum bisa ditambah.":i.availability==="sedikit"?"Stok demo tinggal sedikit.":"Stok demo tersedia.";
+  $("detailAdd").disabled=i.availability==="habis";
   const dlg=$("detailDialog");if(dlg.showModal)dlg.showModal();else dlg.setAttribute("open","");
 }
 $("detailClose").addEventListener("click",()=>$("detailDialog").close());
@@ -314,12 +319,14 @@ function setStep(state){
   });
 }
 $("createOrder").addEventListener("click",async()=>{
+  const btn=$("createOrder");if(btn.disabled)return;btn.disabled=true;
   const m=$("checkoutMsg");m.textContent="";m.className="msg";
   try{
     const data=await api("/api/checkout",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({
       items:[...cart].map(([id,qty])=>({id,qty})),
       username:$("username").value,
-      voucherCodes:$("voucher").value.trim()?[$("voucher").value.trim()]:[]
+      voucherCodes:$("voucher").value.trim()?[$("voucher").value.trim()]:[],
+      idempotencyKey:checkoutKey()
     })});
     order=data.order;trackingToken=data.trackingToken;
     $("payment").hidden=false;
@@ -330,7 +337,7 @@ $("createOrder").addEventListener("click",async()=>{
     $("trackToken").value=trackingToken;
     m.textContent="Pesanan demo dibuat, stok tereservasi 30 menit. Bayar persis nominal uniknya ya.";m.className="msg ok";
     setStep(order.state);
-    cart.clear();saveCart();loadCatalog();
+    cart.clear();saveCart();idemKey=null;loadCatalog();
     clearInterval(timerId);
     const tick=()=>{
       const left=Math.max(0,order.expiresAt-Date.now());
@@ -339,7 +346,7 @@ $("createOrder").addEventListener("click",async()=>{
       if(left<=0){clearInterval(timerId);$("proofMsg").textContent="Batas bayar demo lewat. Pesanan kedaluwarsa, stok dan nominal unik dilepas.";$("proofMsg").className="msg err"}
     };
     tick();timerId=setInterval(tick,1000);
-  }catch(e){m.textContent=e.message;m.className="msg err"}
+  }catch(e){m.textContent=e.message;m.className="msg err"}finally{btn.disabled=false}
 });
 $("copyNominal").addEventListener("click",async()=>{
   if(!order)return;
@@ -347,15 +354,16 @@ $("copyNominal").addEventListener("click",async()=>{
   catch(e){$("copyMsg").textContent="Salin manual nominal demo ini: "+money(order.total)+".";$("copyMsg").className="msg err"}
 });
 $("uploadProof").addEventListener("click",async()=>{
+  const btn=$("uploadProof");if(btn.disabled)return;btn.disabled=true;
   const m=$("proofMsg");const f=$("proof").files[0];
-  if(!trackingToken){m.textContent="Buat pesanan demo dulu ya.";m.className="msg err";return}
-  if(!f){m.textContent="Belum ada file bukti yang dipilih demo. Pilih gambar bukti bayar dulu.";m.className="msg err";return}
+  if(!trackingToken){m.textContent="Buat pesanan demo dulu ya.";m.className="msg err";btn.disabled=false;return}
+  if(!f){m.textContent="Belum ada file bukti yang dipilih demo. Pilih gambar bukti bayar dulu.";m.className="msg err";btn.disabled=false;return}
   const form=new FormData();form.append("proof",f);form.append("trackingToken",trackingToken);
   try{
     const data=await api("/api/proof",{method:"POST",body:form});
     setStep(data.order.state);
     m.textContent="Bukti demo terkirim. Statusnya menunggu verifikasi admin, belum lunas dan belum terkirim.";m.className="msg ok";
-  }catch(e){m.textContent=e.message;m.className="msg err"}
+  }catch(e){m.textContent=e.message;m.className="msg err"}finally{btn.disabled=false}
 });
 $("trackBtn").addEventListener("click",async()=>{
   const m=$("trackMsg");
@@ -368,13 +376,14 @@ $("trackBtn").addEventListener("click",async()=>{
   }catch(e){m.textContent=e.message;m.className="msg err";setStep("")}
 });
 $("spin").addEventListener("click",async()=>{
+  const btn=$("spin");if(btn.disabled)return;btn.disabled=true;
   const m=$("gachaMsg");
   try{
     const data=await api("/api/gacha",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({username:$("gachaUser").value})});
     $("wheel").style.transform="rotate("+(720+Math.floor(Math.random()*360))+"deg)";
     m.textContent="Dapat tier "+data.tier+" demo, voucher "+money(data.amount)+" demo. Kode klaim demo "+data.code+" untuk username itu. Nilai voucher final menunggu angka tuan.";m.className="msg ok";
     $("voucher").value=data.code;
-  }catch(e){m.textContent=e.message;m.className="msg err"}
+  }catch(e){m.textContent=e.message;m.className="msg err"}finally{btn.disabled=false}
 });
 loadCatalog();
 const pathSection={"/katalog":"katalog","/keranjang":"keranjang","/checkout":"checkout","/lacak":"tracking","/gacha":"gacha"}[location.pathname];
@@ -384,7 +393,7 @@ if(pathSection)setTimeout(()=>document.getElementById(pathSection).scrollIntoVie
 </html>`;
 }
 
-export function adminPage() {
+export function adminPage(stagingEnabled = false) {
   return `<!doctype html>
 <html lang="id">
 <head>
@@ -402,7 +411,7 @@ table{width:100%;border-collapse:collapse}
 th,td{text-align:left;padding:10px 8px;border-top:1px solid rgba(20,22,28,.15);vertical-align:top}
 .check{display:grid;gap:8px;margin:12px 0}
 .check label{margin:0;font-weight:600}
-.small{font-size:.9rem;opacity:.85}
+.small{font-size:.9rem;opacity:1}
 </style>
 </head>
 <body>
@@ -411,7 +420,7 @@ th,td{text-align:left;padding:10px 8px;border-top:1px solid rgba(20,22,28,.15);v
 <section id="loginBox">
   <p class="kicker">Admin terpisah, staging demo</p>
   <h2>Masuk admin demo.</h2>
-  <p>Halaman ini rute terpisah dan tidak ditautkan dari toko. Password staging demo diatur lewat variabel lingkungan, nilai bawaannya tertulis di README lokal.</p>
+  <p>Halaman ini rute terpisah dan tidak ditautkan dari toko. Password staging demo diatur lewat variabel lingkungan dan tidak ada nilai bawaan.</p>
   <label for="password">Password admin demo</label>
   <input type="password" id="password" autocomplete="current-password">
   <div class="row" style="margin-top:14px"><button type="button" class="buy" id="loginBtn">Masuk demo</button></div>
@@ -434,7 +443,7 @@ th,td{text-align:left;padding:10px 8px;border-top:1px solid rgba(20,22,28,.15);v
   <div class="row"><button type="button" class="buy" id="saveSettings">Simpan pengaturan demo</button></div>
   <p class="msg" id="settingsMsg" role="status"></p>
 </section>
-<section>
+<section id="stagingBox">
   <p class="kicker">Staging demo</p>
   <h2>Reset dan jalan pintas waktu.</h2>
   <p>Khusus staging dan hanya sesudah login admin. Reset menghapus pesanan, bukti, voucher, klaim gacha, dan sesi demo, lalu menanam ulang katalog demo.</p>
@@ -449,6 +458,8 @@ th,td{text-align:left;padding:10px 8px;border-top:1px solid rgba(20,22,28,.15);v
 <script>
 const $=id=>document.getElementById(id);
 const money=n=>"Rp"+Number(n).toLocaleString("id-ID");
+const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const STAGING_ENABLED=${stagingEnabled ? "true" : "false"};
 async function api(path,opts){
   const res=await fetch(path,opts);
   const data=await res.json().catch(()=>({}));
@@ -467,22 +478,22 @@ function renderOrders(orders){
   const box=$("orders");
   if(orders.length===0){box.innerHTML="<p>Belum ada pesanan demo.</p>";return}
   box.innerHTML=orders.map(o=>{
-    const items=o.items.map(i=>i.name+" x"+i.qty).join(", ");
+    const items=o.items.map(i=>esc(i.name)+" x"+Number(i.qty)).join(", ");
     const proof=o.proofId?'<a href="/api/admin/proof/'+o.proofId+'" target="_blank" rel="noopener">Lihat bukti demo</a>':"Belum ada bukti";
     const history=o.history.map(h=>h.to).join(" lalu ");
-    return "<div class='panel'><h3>"+o.code+" demo, "+o.state+"</h3>"
-      +"<p>Username terkunci: <strong>"+o.username+"</strong><br>Item: "+items+"<br>Total nominal unik: <strong>"+money(o.total)+" demo</strong> (unik tambah "+money(o.uniqueNominal)+")<br>Voucher: "+(o.voucherCode||"tidak ada")+"<br>Bukti: "+proof+"</p>"
-      +"<p class='small'>Riwayat status: "+history+"</p>"
+    return "<div class='panel'><h3>"+esc(o.code)+" demo, "+esc(o.state)+"</h3>"
+      +"<p>Username terkunci: <strong>"+esc(o.username)+"</strong><br>Item: "+items+"<br>Total nominal unik: <strong>"+money(o.total)+" demo</strong> (unik tambah "+money(o.uniqueNominal)+")<br>Voucher: "+esc(o.voucherCode||"tidak ada")+"<br>Bukti versi "+Number(o.proofVersion||0)+": "+proof+"</p>"
+      +"<p class='small'>Riwayat status: "+esc(history)+"</p>"
       +"<div class='check'>"
-      +"<label><input type='checkbox' id='chk-nominal-"+o.id+"'> Nominal unik cocok demo</label>"
-      +"<label><input type='checkbox' id='chk-transaksi-"+o.id+"'> Transaksi masuk asli cocok demo</label>"
-      +"<label><input type='checkbox' id='chk-username-"+o.id+"'> Username cocok demo</label></div>"
+      +"<label><input type='checkbox' id='chk-nominal-"+esc(o.id)+"'> Nominal unik cocok demo</label>"
+      +"<label><input type='checkbox' id='chk-transaksi-"+esc(o.id)+"'> Transaksi masuk asli cocok demo</label>"
+      +"<label><input type='checkbox' id='chk-username-"+esc(o.id)+"'> Username cocok demo</label></div>"
       +"<div class='row'>"
-      +"<button type='button' class='buy' data-verify='"+o.id+"'>Tandai terverifikasi demo</button>"
-      +"<button type='button' class='ghost' data-deliver='"+o.id+"'>Tandai terkirim demo</button>"
-      +"<button type='button' class='ghost' data-cancel='"+o.id+"'>Batalkan demo</button>"
-      +"<button type='button' class='ghost' data-refund='"+o.id+"'>Ajukan refund demo</button>"
-      +"<button type='button' class='ghost' data-refunded='"+o.id+"'>Refund selesai demo</button>"
+      +"<button type='button' class='buy' data-verify='"+esc(o.id)+"'>Tandai terverifikasi demo</button>"
+      +"<button type='button' class='ghost' data-deliver='"+esc(o.id)+"'>Tandai terkirim demo</button>"
+      +"<button type='button' class='ghost' data-cancel='"+esc(o.id)+"'>Batalkan demo</button>"
+      +"<button type='button' class='ghost' data-refund='"+esc(o.id)+"'>Ajukan refund demo</button>"
+      +"<button type='button' class='ghost' data-refunded='"+esc(o.id)+"'>Refund selesai demo</button>"
       +"</div></div>";
   }).join("");
   const act=async(path,body)=>{
@@ -492,7 +503,7 @@ function renderOrders(orders){
   box.querySelectorAll("[data-verify]").forEach(b=>b.addEventListener("click",()=>act("/api/admin/orders/"+b.dataset.verify+"/verify",{checklist:{
     nominalCocok:$("chk-nominal-"+b.dataset.verify).checked,
     transaksiMasuk:$("chk-transaksi-"+b.dataset.verify).checked,
-    usernameCocok:$("chk-username-"+b.dataset.verify).checked}})));
+    usernameCocok:$("chk-username-"+b.dataset.verify).checked,proofHash:(orders.find(o=>o.id===b.dataset.verify)||{}).proofHash}})));
   box.querySelectorAll("[data-deliver]").forEach(b=>b.addEventListener("click",()=>act("/api/admin/orders/"+b.dataset.deliver+"/deliver")));
   box.querySelectorAll("[data-cancel]").forEach(b=>b.addEventListener("click",()=>act("/api/admin/orders/"+b.dataset.cancel+"/cancel")));
   box.querySelectorAll("[data-refund]").forEach(b=>b.addEventListener("click",()=>act("/api/admin/orders/"+b.dataset.refund+"/refund")));
@@ -506,8 +517,8 @@ const SETTING_FIELDS=[
 ];
 function renderSettings(s){
   $("settingsBox").innerHTML=SETTING_FIELDS.map(([key,label])=>
-    "<label for='set-"+key+"'>"+label+"</label><input type='number' id='set-"+key+"' value='"+s[key]+"'>").join("")
-    +"<label for='set-operatingHoursText'>Jam operasional demo</label><input type='text' id='set-operatingHoursText' value='"+String(s.operatingHoursText).replace(/'/g,"")+"'>"
+    "<label for='set-"+key+"'>"+esc(label)+"</label><input type='number' id='set-"+key+"' value='"+esc(s[key])+"'>").join("")
+    +"<label for='set-operatingHoursText'>Jam operasional demo</label><input type='text' id='set-operatingHoursText' value='"+esc(s.operatingHoursText)+"'>"
     +"<p class='small'>Tier gacha demo sekarang: kecil "+money(s.gachaTierAmounts.kecil)+", sedang "+money(s.gachaTierAmounts.sedang)+", besar "+money(s.gachaTierAmounts.besar)+".</p>";
 }
 $("saveSettings").addEventListener("click",async()=>{
@@ -524,13 +535,16 @@ $("logoutBtn").addEventListener("click",async()=>{
   await api("/api/admin/logout",{method:"POST"});refresh();
 });
 $("advanceBtn").addEventListener("click",async()=>{
+  if(!confirm("Maju 31 menit staging demo? Pesanan pending bisa kedaluwarsa."))return;
   try{await api("/api/admin/staging/time",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({advanceMs:31*60*1000})});msg("stagingMsg","Waktu staging demo maju 31 menit.",true);refresh()}
   catch(e){msg("stagingMsg",e.message,false)}
 });
 $("resetBtn").addEventListener("click",async()=>{
+  if(!confirm("Reset semua data staging demo? Pesanan, bukti, voucher, dan sesi demo terhapus."))return;
   try{await api("/api/admin/staging/reset",{method:"POST"});msg("stagingMsg","Data demo direset. Sesi ikut putus, masuk lagi ya.",true);refresh()}
   catch(e){msg("stagingMsg",e.message,false)}
 });
+if(!STAGING_ENABLED)$("stagingBox").hidden=true;
 refresh();
 </script>
 </body>

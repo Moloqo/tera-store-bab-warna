@@ -39,6 +39,7 @@ export class TeraStoreDO {
   async fetch(request) {
     const store = new Store(this.kv, {
       adminPassword: this.env.ADMIN_PASSWORD || "",
+      stagingEnabled: this.env.STAGING_DEMO === "1",
     });
     return handleRequest(request, store);
   }

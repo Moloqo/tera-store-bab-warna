@@ -5,7 +5,8 @@ import { Store, mapKv } from "./core.js";
 import { handleRequest } from "./app.js";
 
 const store = new Store(mapKv(), {
-  adminPassword: process.env.ADMIN_PASSWORD || "demo-admin-tera",
+  adminPassword: process.env.ADMIN_PASSWORD || "",
+  stagingEnabled: process.env.STAGING_DEMO === "1",
 });
 const port = Number(process.env.PORT || 8787);
 
