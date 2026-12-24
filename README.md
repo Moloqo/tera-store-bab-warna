@@ -22,9 +22,10 @@ Server demo lokal, data di memori proses:
     node src/local.js
     # buka http://127.0.0.1:8787/ dan admin demo di /admin
 
-Password admin staging demo lokal diatur lewat variabel lingkungan.
-Ganti lewat variabel lingkungan ADMIN_PASSWORD. Nilai bawaan ini khusus
-staging demo lokal, jangan dipakai di deploy sungguhan.
+Password admin wajib diatur lewat variabel lingkungan ADMIN_PASSWORD,
+tidak ada nilai bawaan di jalur mana pun, login fail-closed bila kosong.
+Endpoint reset dan jalan pintas waktu staging hanya hidup bila
+STAGING_DEMO=1 diatur eksplisit, dan tetap butuh sesi admin.
 
 Jalan seperti Cloudflare nanti, sesudah wrangler terpasang:
 
@@ -122,3 +123,23 @@ status lewat alur toko dan admin.
 Yang belum teruji: HP asli tuan termasuk portrait sekitar 980px, teks
 membesar, keyboard, dan file picker, deploy Cloudflare sungguhan,
 avatar Roblox asli, aset item asli, dan data asli tuan.
+
+## Catatan fix audit 36 tes
+
+- Username Roblox divalidasi formatnya di server dan semua render
+  toko serta admin di-escape, jadi markup username tidak jalan.
+- Baris cart item yang sama digabung sebelum cek stok.
+- Pesanan menunggu verifikasi punya batas verificationMinutes demo
+  1440 menit, lewat itu stok, voucher, dan nominal unik dilepas dan
+  bukti tidak otomatis lunas.
+- Bukti terkunci sesudah admin membukanya, verifikasi terikat hash
+  dan versi bukti, file bukti disajikan dengan nosniff dan CSP sandbox.
+- Checkout memakai idempotency key, retry tidak membuat order dobel.
+- Batas jujur gacha 7C: tanpa login pembeli, orang yang mengganti
+  cookie device dan memakai username alt masih bisa klaim lagi.
+  Format username, batas per username, batas per device, dan rate
+  limit menaikkan biaya farming, tapi ini bukan anti-farming penuh.
+  Kepemilikan username Roblox tidak dibuktikan di staging demo ini.
+- Katalog publik tidak menampilkan item nonaktif atau stok persis.
+- Flash sale server-side tersedia lewat pengaturan admin, harga sale
+  hanya berlaku di antara waktu mulai dan selesai yang diatur.
