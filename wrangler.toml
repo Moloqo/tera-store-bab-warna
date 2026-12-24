@@ -1,0 +1,19 @@
+# Staging demo TERA STORE Bab warna. Siap deploy nanti, belum dideploy.
+# Jangan arahkan ke terablox.store, /white, atau ecinyamamas tanpa gas tuan.
+name = "tera-store-bab-warna-staging-demo"
+main = "src/worker.js"
+compatibility_date = "2026-12-01"
+
+# Password admin staging demo. Ganti lewat secret sebelum deploy sungguhan:
+# wrangler secret put ADMIN_PASSWORD
+# Nilai bawaan lokal ada di README, khusus staging demo.
+[vars]
+# ADMIN_PASSWORD sengaja tidak ditulis di sini.
+
+[[durable_objects.bindings]]
+name = "TERA_STORE"
+class_name = "TeraStoreDO"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["TeraStoreDO"]

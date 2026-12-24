@@ -1,0 +1,124 @@
+# TERA STORE Bab warna, staging demo
+
+Build beneran dari POC 3 Bab warna yang sudah oke tuan, dengan konsep
+8A, 1A, 2A, 3A, 4A, 5A, 6A, 7C. Ini staging demo lokal, belum live dan
+belum dideploy. Deploy menunggu gas tuan. Root terablox.store, /white,
+/white/admin, ecinyamamas, mail, DNS, dan data live tidak disentuh.
+
+Semua item, harga, stok, voucher, hadiah gacha, dan nominal di sini demo
+terlabeli. QRIS contoh tidak bisa dibayar dan QRIS statis tuan tidak
+dikonversi jadi dinamis. Nilai voucher dan hadiah, minimum belanja, masa
+berlaku, jam operasional, dan lama sesi admin belum ada angka tuan, jadi
+nilai demo-nya bisa diubah lewat halaman admin.
+
+## Cara jalan lokal
+
+Tes otomatis, tanpa pasang apa pun selain Node:
+
+    npm test
+
+Server demo lokal, data di memori proses:
+
+    node src/local.js
+    # buka http://127.0.0.1:8787/ dan admin demo di /admin
+
+Password admin staging demo lokal diatur lewat variabel lingkungan.
+Ganti lewat variabel lingkungan ADMIN_PASSWORD. Nilai bawaan ini khusus
+staging demo lokal, jangan dipakai di deploy sungguhan.
+
+Jalan seperti Cloudflare nanti, sesudah wrangler terpasang:
+
+    npx wrangler dev
+
+Deploy tidak dijalankan dari sini. Sesudah tuan bilang gas, password admin
+dipasang sebagai secret, bukan ditulis di wrangler.toml:
+
+    npx wrangler secret put ADMIN_PASSWORD
+
+## Arsitektur
+
+Satu Cloudflare Worker + satu Durable Object SQLite, pola /white.
+Semua request masuk ke satu Durable Object supaya reservasi stok dan
+nominal unik diproses berurutan. Browser tidak dipercaya untuk uang:
+harga, stok, voucher, tier gacha, nominal unik, dan status semua
+diputuskan server di src/core.js.
+
+- src/core.js, inti logika dan state machine pesanan.
+- src/app.js, lapisan HTTP dan rute.
+- src/pages.js, halaman toko Bab warna dan halaman admin terpisah.
+- src/worker.js, Worker dan Durable Object SQLite.
+- src/local.js, server lokal Node untuk coba tanpa Cloudflare.
+- tests/, tes otomatis lokal, dijalankan dengan npm test.
+
+## Rute
+
+Halaman, URL bersih tanpa tanda pagar:
+
+- / beranda Bab warna, hero langsung jualan
+- /katalog katalog per map
+- /keranjang cart multi-item
+- /checkout username Roblox, voucher, QRIS demo, upload bukti
+- /lacak tracking tanpa akun pakai token
+- /gacha gacha harian voucher
+- /admin admin terpisah, tidak ditautkan dari toko
+
+API pembeli:
+
+- GET /api/catalog
+- POST /api/checkout, body items, username, voucherCodes
+- POST /api/proof, form trackingToken dan file proof
+- GET /api/tracking?token=...
+- POST /api/gacha, body username, cookie device dipasang server
+
+API admin, wajib sesi login:
+
+- POST /api/admin/login dan /api/admin/logout
+- GET /api/admin/orders
+- POST /api/admin/orders/:id/verify, body checklist tiga cocok
+- POST /api/admin/orders/:id/deliver, FIFO terverifikasi tertua dulu
+- POST /api/admin/orders/:id/cancel
+- POST /api/admin/orders/:id/refund dan /refunded
+- GET /api/admin/proof/:id, bukti privat khusus admin
+- POST /api/admin/settings, angka demo yang bisa diubah
+- POST /api/admin/items/:id, ubah item demo
+- POST /api/admin/staging/reset, khusus staging
+- POST /api/admin/staging/time, jalan pintas waktu khusus staging
+
+## Aturan yang terkunci
+
+- 8A hero langsung jualan, katalog per map, cart multi-item.
+- 1A gacha hadiah voucher saja, tier 80, 15, 5 ditentukan server.
+- 2A voucher satu per pesanan, tidak stack, terkunci saat checkout.
+- 3A batas bayar 30 menit dengan reservasi stok. Lewat batas pesanan
+  kedaluwarsa, stok dan nominal unik lepas, bukti telat tidak lunas.
+- 4A verifikasi QRIS checklist tiga cocok: nominal unik, transaksi masuk
+  asli, username. Upload bukti hanya menunggu verifikasi, bukan lunas.
+- 5A antre kirim manual FIFO dari pesanan terverifikasi tertua, server
+  menolak lompat antre.
+- 6A batal dan refund bertahap, ditulis terbuka sebelum bayar, riwayat
+  transisi tercatat, transisi tidak sah ditolak server.
+- 7C klaim gacha hybrid username Roblox plus device, tanpa login
+  pembeli. Username sama device beda ditolak, username beda device sama
+  ditolak, variasi huruf dan spasi tidak memberi klaim ekstra.
+- QRIS manual demo nominal unik maksimal tambah Rp50, unik antar pesanan
+  pending, ada tombol salin dan sisa waktu.
+- Tracking memakai token acak yang disimpan sebagai hash di server.
+- Sesi admin tersimpan di server dan benar-benar putus saat logout.
+- Reset data demo dan jalan pintas waktu hanya sesudah login admin.
+
+## Scope audit untuk Bug Finder
+
+Staging resmi untuk audit adalah build lokal ini, sesudah ecii
+menyerahkan alamat staging yang tuan setujui. Bahan audit: 36 tes
+rencana Bug Finder, fokus Bab warna H5 sampai H8, plus tes otomatis di
+tests/ sebagai bukti awal, bukan pengganti audit.
+
+Syarat staging audit aman tetap berlaku: data demo terlabeli, QRIS contoh
+tidak bisa dibayar, tidak ada pesanan atau bukti asli, tidak ada
+kredensial asli, ada reset data demo dan jalan pintas waktu, ada item
+stok habis, voucher demo HEMATDEMO, dan pesanan bisa dibuat di tiap
+status lewat alur toko dan admin.
+
+Yang belum teruji: HP asli tuan termasuk portrait sekitar 980px, teks
+membesar, keyboard, dan file picker, deploy Cloudflare sungguhan,
+avatar Roblox asli, aset item asli, dan data asli tuan.
